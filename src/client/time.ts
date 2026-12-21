@@ -3,6 +3,16 @@ import type { GitKey } from './locales.js'
 /** Relative-time formatting bound to the locale dictionary. */
 type T = (key: GitKey, params?: Record<string, string | number>) => string
 
+export type CommitTimeFormat = 'relative' | 'absolute'
+
+export function readCommitTimeFormat(value: unknown): CommitTimeFormat {
+  return value === 'absolute' ? 'absolute' : 'relative'
+}
+
+export function formatCommitTime(iso: string | number | null, now: number, t: T, format: CommitTimeFormat): string {
+  return format === 'absolute' ? absoluteTime(iso) : timeAgo(iso, now, t)
+}
+
 export function timeAgo(iso: string | number | null, now: number, t: T): string {
   if (iso === null) return ''
   const ms = typeof iso === 'number' ? iso : Date.parse(iso)

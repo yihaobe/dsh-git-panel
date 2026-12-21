@@ -29,6 +29,31 @@ const H = (c) => c.repeat(40)
 const ROW = { isConnected: true }
 const FILTERED = { ref: null, search: 'x', author: '', since: '' }
 
+test('HEAD 筛选在检出变化和翻页时保持动态引用及其他查询条件', async () => {
+  const filter = { ref: 'HEAD', search: 'fix', author: 'Tester', since: '1 week ago' }
+  const requests = []
+  let head = 'aaaaaaa'
+  const remote = historyRemote((query) => {
+    requests.push(query)
+    return { commits: [{ hash: head + query.skip }], total: 2 }
+  })
+  const hook = mount(() => useHistory(remote, 's', filter, [head], () => {}, {
+    visible: true, root: '/repo', revision: { head, refEpoch: 0 },
+  }))
+  await hook.settle()
+  head = 'bbbbbbb'
+  hook.rerender()
+  await hook.settle()
+  hook.value.loadMore()
+  await hook.settle()
+  assert.deepEqual(hook.value.commits.map((row) => row.hash), ['bbbbbbb0', 'bbbbbbb1'])
+  assert.deepEqual(requests.map((q) => q.skip), [0, 0, 1])
+  for (const q of requests) {
+    for (const [key, value] of Object.entries(filter)) assert.equal(q[key], value)
+  }
+  hook.unmount()
+})
+
 test('useHistory loads page 0 on mount and appends on loadMore', async () => {
   const remote = historyRemote((q) => q.skip === 0
     ? { commits: [{ hash: 'a' }, { hash: 'b' }], total: 4 }

@@ -27,7 +27,7 @@ import { fileURLToPath } from 'node:url'
 // Historical `test:e2e` order. The helpers next to these (assert-panel-results,
 // mock-rpc, *-helper, setup, harness.html) are imported by them, not run.
 // The screenshot / measurement probes (overview-toolbar-review,
-// version-bar-review, discard-tip-review) are deliberately NOT runners: they
+// discard-tip-review) are deliberately NOT runners: they
 // carry no assertions, so they could never fail — run them by hand for visual
 // review instead of spending gate time on an always-green exit.
 const RUNNERS = [

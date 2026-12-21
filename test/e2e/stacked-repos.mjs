@@ -275,7 +275,7 @@ assert.equal(picked.collapse.expanded, true, 'a pick leaves the block open for t
 // the same rows with the pick still marked (read against the changes pane —
 // the overview's copy stays mounted behind display:none). ──
 const markTab = await page.evaluate(() => window.__calls.length)
-await page.locator('.gp-panel [role="tab"]').filter({ hasText: '变更记录' }).click()
+await page.locator('.gp-panel [role="tab"]').filter({ hasText: '变更历史' }).click()
 await page.waitForTimeout(300)
 const inChanges = await page.evaluate(() => {
   const host = document.querySelector('.gp-changes--stacked')
@@ -302,7 +302,7 @@ assert.equal(inChanges.rows.find((row) => row.active)?.name, 'feat/sidebar', 'wi
 const tabCalls = inChanges.calls.slice(markTab)
 assert.equal(tabCalls.some((call) => call.kind === 'repo-list'), false, 'switching pages does not re-scan the repositories: ' + JSON.stringify(tabCalls))
 assert.ok(tabCalls.every((call) => call.repo === '.agents/worktrees/feat/sidebar'), 'whatever the changes page loads is tagged with the pick: ' + JSON.stringify(tabCalls))
-await page.locator('.gp-panel [role="tab"]').filter({ hasText: 'Git 总览' }).click()
+await page.locator('.gp-panel [role="tab"]').filter({ hasText: '分支管理' }).click()
 await page.waitForTimeout(300)
 
 // ── 320 (tight): the column — list included — moves into the drawer. ──

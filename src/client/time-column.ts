@@ -1,5 +1,5 @@
 /**
- * Width of the history list's relative-time column.
+ * 提交历史的时间列宽度，按展示格式和语言计算。
  *
  * The date is the last fixed track of the commit grid, and one width cannot fit
  * every locale: "3 天前" is half the width of "vor 3 T." or "3 дн. назад". A
@@ -11,6 +11,7 @@
  * `use-time-column.ts` owns the canvas that measures.
  */
 import type { GitKey } from './locales.js'
+import type { CommitTimeFormat } from './time.js'
 
 type T = (key: GitKey, params?: Record<string, string | number>) => string
 
@@ -25,11 +26,16 @@ export const TIME_FONT_PX = 11
 export const TIME_COLUMN_MIN = 56
 
 /**
- * Ceiling: the widest track this column may take. It keeps the row's minimum
+ * Ceiling for relative time. It keeps the row's minimum
  * width predictable, and no shipped locale reaches it (the widest, Russian,
  * needs 88px).
  */
 export const TIME_COLUMN_MAX = 96
+
+// 绝对时间按完整年月日和时分预留空间，不扩大相对时间的列宽上限。
+export function timeColumnMax(format: CommitTimeFormat): number {
+  return format === 'absolute' ? 120 : TIME_COLUMN_MAX
+}
 
 /** Slack so a label never touches the next track; the row's own padding-right
  * already keeps it off the panel edge. */
@@ -48,17 +54,20 @@ const SAMPLES: ReadonlyArray<readonly [GitKey, number | null]> = [
   ['time.daysAgo', 9999],
 ]
 
-/** The strings the column must fit in the current locale. */
-export function timeColumnLabels(t: T): string[] {
+// 比例字体中最宽的数字不一定是 8。固定样本避免翻页时按实际日期反复调整列宽。
+const ABSOLUTE_SAMPLES = Array.from({ length: 10 }, (_, digit) => '0000-00-00 00:00'.replaceAll('0', String(digit)))
+
+/** 当前时间格式需要容纳的样本文本。 */
+export function timeColumnLabels(t: T, format: CommitTimeFormat = 'relative'): readonly string[] {
+  if (format === 'absolute') return ABSOLUTE_SAMPLES
   return SAMPLES.map(([key, n]) => (n === null ? t(key) : t(key, { n })))
 }
 
 /** Track width in CSS px: the widest label plus slack, clamped. */
-export function fitTimeColumnWidth(labels: readonly string[], measure: (text: string) => number): number {
+export function fitTimeColumnWidth(labels: readonly string[], measure: (text: string) => number, format: CommitTimeFormat = 'relative'): number {
+  const max = timeColumnMax(format)
   let widest = 0
   for (const label of labels) widest = Math.max(widest, measure(label))
-  // No usable measurement (no canvas, empty labels): fall back to the width the
-  // column had before it was measured, rather than collapsing it to its floor.
-  if (!(widest > 0)) return TIME_COLUMN_MAX
-  return Math.min(TIME_COLUMN_MAX, Math.max(TIME_COLUMN_MIN, Math.ceil(widest) + SLACK_PX))
+  if (!(widest > 0)) return max
+  return Math.min(max, Math.max(TIME_COLUMN_MIN, Math.ceil(widest) + SLACK_PX))
 }

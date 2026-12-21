@@ -112,7 +112,17 @@ const out = await page.evaluate(async (snap) => {
     },
     locale: { register: () => () => {}, bind: () => (key, params) => (key.startsWith('time.') || key === 'stats.lastChange' || key === 'changes.truncatedCap') && params ? key + JSON.stringify(params) : key },
   }
+  // 模拟热重载：旧版样式节点仍在，不能让新版组件沿用左对齐的旧布局。
+  const previousStyle = document.createElement('style')
+  previousStyle.dataset.pluginCss = 'dsh-git-panel/client.css'
+  previousStyle.dataset.plugin = '@xbzbing/dsh-git-panel'
+  previousStyle.textContent = '.gp-tabbar__trailing{display:contents}'
+  document.head.appendChild(previousStyle)
   entry.apply(ctx)
+  const sheets = document.querySelectorAll('style[data-plugin-css="dsh-git-panel/client.css"]')
+  if (sheets.length !== 1 || sheets[0].textContent === '.gp-tabbar__trailing{display:contents}') {
+    throw new Error('插件重载后没有替换旧版导航样式')
+  }
   result.slots = Object.keys(registered)
 
   // Wait for React to commit and effects to run instead of sleeping a fixed
@@ -206,6 +216,23 @@ const out = await page.evaluate(async (snap) => {
   })()
 
   const panelRoot = document.querySelector('.gp-panel')
+  // zoom 不改变 CSS 字号，测量实际文字和按钮几何尺寸。
+  const tabMetrics = () => {
+    const track = panelRoot.querySelector('.gp-tabbar__tabs')
+    const bar = panelRoot.querySelector('.gp-tabbar')
+    const font = panelRoot.querySelector('.gp-font').getBoundingClientRect()
+    const range = document.createRange()
+    range.selectNodeContents(track.querySelector('.gp-tab__label'))
+    return {
+      height: track.getBoundingClientRect().height,
+      fontHeight: font.height,
+      button: track.querySelector('[role="tab"]').getBoundingClientRect().height,
+      label: range.getBoundingClientRect().width,
+      aligned: Math.abs(bar.getBoundingClientRect().right - font.right - parseFloat(getComputedStyle(bar).paddingRight) * bar.currentCSSZoom) <= 1
+        && track.getBoundingClientRect().right <= font.left,
+    }
+  }
+  result.tabsDefault = tabMetrics()
   result.fontDefault = getComputedStyle(panelRoot).fontSize
   // The stepper marks the step in force (aria-pressed), so the default "A" is
   // not a dead, unmarked middle cell.
@@ -215,8 +242,12 @@ const out = await page.evaluate(async (snap) => {
   document.querySelector('.gp-font__increase')?.click()
   await settle()
   result.fontIncreased = getComputedStyle(panelRoot).fontSize
+  result.tabsIncreased = tabMetrics()
   result.fontStored = String(configState.fontDelta)
   result.fontPressedIncreased = pressedState() === 'false,false,true'
+  document.querySelector('.gp-font__decrease')?.click()
+  await settle()
+  result.tabsDecreased = tabMetrics()
   document.querySelector('.gp-font__reset')?.click()
   await settle()
   result.fontReset = getComputedStyle(panelRoot).fontSize
@@ -229,25 +260,20 @@ const out = await page.evaluate(async (snap) => {
     && pressedState() === 'false,true,false'
     && panelRoot.getAttribute('data-font-delta') === '0'
     && String(configState.fontDelta) === '0'
-  // The active cell is a neutral (module-platform) fill with the primary label
-  // in bold; the harness only carries the variables we set, so pin them.
-  panelRoot.style.setProperty('--dsw-alias-bg-module-platform', '#e6e6e6')
+  // 字号组选中项应在轨道上以独立底色和加粗文字标示。
+  panelRoot.style.setProperty('--dsw-alias-bg-layer-3', '#e6e6e6')
   panelRoot.style.setProperty('--dsw-alias-label-primary', '#0f1115')
   await new Promise((r) => setTimeout(r, 60))
   const activeFontStyle = getComputedStyle(fontBtn('reset'))
   result.fontPressedStyle = activeFontStyle.backgroundColor === 'rgb(230, 230, 230)'
     && activeFontStyle.color === 'rgb(15, 17, 21)' && activeFontStyle.fontWeight === '600'
-  panelRoot.style.removeProperty('--dsw-alias-bg-module-platform')
+  panelRoot.style.removeProperty('--dsw-alias-bg-layer-3')
   panelRoot.style.removeProperty('--dsw-alias-label-primary')
-  // Responsive tab bar: a wide panel is the three-column 'wide' layout with the
-  // trailing controls inline; narrowing to a phone width switches to the
-  // 'compact' layout, which shows the short tab labels, drops the font stepper
-  // (it lives on the plugin config page), and does not mount the version
-  // cluster at all.
+  // 宽屏字号组靠右；紧凑模式使用短标签，字号在插件设置里调整。
   const panelHost = document.getElementById('panel')
   const fontCluster = panelRoot.querySelector('.gp-font')
   const firstLabel = panelRoot.querySelector('.gp-tab__label')
-  const verbar = () => panelRoot.querySelector('.gp-verbar')
+  const verbar = () => panelRoot.querySelector('.gp-verbar, .gp-verbar__btn, .gp-verbar__star, .gp-verbar__tag')
   const labelVisible = (el) => {
     const r = el.getBoundingClientRect()
     return r.width > 1 && r.height > 1
@@ -262,21 +288,7 @@ const out = await page.evaluate(async (snap) => {
   result.wideShowsLabel = labelVisible(firstLabel)
   result.wideShowsVersion = verbar() !== null
   result.wideLabelFull = firstLabel?.textContent ?? null
-  // The update-check pill centres its refresh glyph on the label's line: the
-  // 12px svg used to sit at the top of the 15px icon slot, 1.5px above the text.
-  const verBtn = panelRoot.querySelector('.gp-verbar__btn')
-  const verSvg = verBtn?.querySelector('svg')
-  const verLabelNode = [...(verBtn?.childNodes ?? [])].find((n) => n.nodeType === 3 && (n.textContent || '').trim() !== '')
-  const verLabelCenter = (() => {
-    if (!verLabelNode) return null
-    const range = document.createRange()
-    range.selectNodeContents(verLabelNode)
-    const r = range.getBoundingClientRect()
-    return r.top + r.height / 2
-  })()
-  result.versionIconAligned = verBtn !== null && verSvg !== null && verLabelCenter !== null
-    && Math.abs(rowCenter(verSvg) - verLabelCenter) <= 0.5
-    && Math.abs(rowCenter(verSvg) - rowCenter(verBtn)) <= 0.5
+  result.fontOnTabRow = sameRow()
   panelHost.style.width = '400px'
   await new Promise((r) => setTimeout(r, 120))
   result.narrowLayout = panelRoot.getAttribute('data-layout')

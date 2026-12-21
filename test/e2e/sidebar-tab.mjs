@@ -834,18 +834,14 @@ try {
     assert.equal(stackedMsg.minHeight, 72, `stacked keeps the wide editor height (${stackedMsg.minHeight}px)`)
     assert.ok(stackedMsg.height >= 72, `the field is at least that tall (${stackedMsg.height}px)`)
 
-    // Back to the tab bar assertions below (they read labels and the version
-    // cluster, not band geometry, so the 75% split is harmless here).
+    // 切回分支管理，检查各宽度下的导航和字号控件。
     await page.evaluate(() => {
       const tab = [...document.querySelectorAll('.gp-tabbar [role="tab"]')].find((el) => (el.textContent || '').includes('tab.overview'))
       tab?.click()
     })
     await page.waitForTimeout(200)
 
-    // The version cluster is a wide-layout control. A stacked sidebar bar
-    // spends its row on the tabs plus the font stepper, so the check pill — and
-    // the release dot that only a check could raise — is not mounted at all:
-    // an icon-only pill in that row reads as "refresh this panel".
+    // 侧边栏仅保留字号组，不显示更新检查。
     const stackedTrailing = await page.evaluate(() => ({
       bar: document.querySelector('.gp-verbar') !== null,
       check: document.querySelector('.gp-verbar__btn') !== null,
@@ -880,17 +876,11 @@ try {
     assert.equal(recovered.font, true, 'widening back restores the font stepper')
     assert.equal(recovered.version, false, 'widening back to a stacked width still shows no version cluster')
 
-    // …and a wide sidebar gets it back, tag and label included: the absence
-    // above is the layout rule, not a bar that failed to mount.
+    // 宽屏同样不挂载版本栏。
     await page.evaluate(() => { document.getElementById('panel').style.width = '800px' })
     await page.waitForTimeout(250)
-    const wide = await page.evaluate(() => ({
-      tag: (document.querySelector('.gp-verbar__tag')?.textContent ?? '').trim(),
-      check: (document.querySelector('.gp-verbar__btn')?.textContent ?? '').trim(),
-      font: document.querySelector('.gp-font') !== null,
-    }))
-    assert.equal(wide.tag, 'v1.8.1', 'the wide bar shows the version tag')
-    assert.ok(wide.check.includes('version.check'), `the wide bar labels its check button (${wide.check})`)
+    const wide = await tabState()
+    assert.equal(wide.version, false, '宽侧边栏也不显示版本栏')
     assert.equal(wide.font, true, 'the wide bar keeps the font stepper')
     await page.close()
   }

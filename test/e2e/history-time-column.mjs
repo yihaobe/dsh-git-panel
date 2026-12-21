@@ -86,7 +86,14 @@ async function boot({ width = 1400, height = 900, fontDelta = 0, locale = 'zh' }
     // it is called, exactly like the platform's: switching the id below and
     // re-rendering is what a language switch does to a mounted panel.
     let active = locale
-    const services = { connection }
+    const listeners = new Set()
+    const value = { commitTimeFormat: 'relative' }
+    const view = { namespaces: [{ ns: 'git-panel', schema: { dict: { markerStyle: {}, commitTimeFormat: {} } }, value }] }
+    const mirror = {
+      ensure: async () => {}, getSnapshot: () => ({ view }),
+      subscribe: (fn) => { listeners.add(fn); return () => listeners.delete(fn) },
+    }
+    const services = { connection, configForms: { describe: () => mirror } }
     const ctx = {
       get: (name) => services[name],
       effect: (callback) => callback(), on: () => () => {}, inject: (_deps, callback) => callback(ctx),
@@ -115,6 +122,10 @@ async function boot({ width = 1400, height = 900, fontDelta = 0, locale = 'zh' }
         render()
       },
       setLocale: (id) => { active = id; render() },
+      setFormat: (format) => {
+        value.commitTimeFormat = format
+        for (const notify of listeners) notify()
+      },
       frames: async () => { for (let i = 0; i < 4; i++) await new Promise((resolve) => requestAnimationFrame(resolve)) },
       // Everything a track assertion needs, in one round trip. Canvas-free on
       // purpose: the text width comes from the rendered glyphs (a Range over
@@ -191,6 +202,14 @@ async function localeSwitch() {
     const zh = await page.evaluate(() => window.historyTime.measure())
     checkFit(zh, 'zh', 'zh')
     assert.equal(zh.labels[0], EXPECTED.zh.widest)
+    await page.evaluate(() => window.historyTime.setFormat('absolute'))
+    await page.waitForFunction(() => document.querySelector('.gp-commit-date')?.textContent.includes(':'))
+    await page.evaluate(() => window.historyTime.frames())
+    const absolute = await page.evaluate(() => window.historyTime.measure())
+    assert.ok(absolute.labels.every((label) => /^\d{4}-\d\d-\d\d \d\d:\d\d$/.test(label)))
+    assert.ok(absolute.overflows.every((gap) => gap <= 0) && absolute.listOverflow <= 0)
+    await page.evaluate(() => window.historyTime.setFormat('relative'))
+    await page.waitForFunction((text) => document.querySelector('.gp-commit-date')?.textContent === text, EXPECTED.zh.widest)
     assert.ok(zh.labels.slice(1).every((label) => label === EXPECTED.zh.youngest), `zh: the rest are the shortest label (${JSON.stringify(zh.labels)})`)
     assert.ok(zh.track < TIME_COLUMN_MAX, `zh: the fixed 96px band is gone (${zh.track})`)
     await page.locator('.gp-history').screenshot({ path: fileURLToPath(new URL('zh.png', OUT)) })

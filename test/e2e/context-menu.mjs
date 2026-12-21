@@ -336,7 +336,7 @@ await page.evaluate(() => { window.__menuStub.clear() })
 // branch and commit without a right-click — invisible to typecheck (the prop
 // is optional) and to the pure builder tests, so this section is the guard.
 await page.evaluate(() => { window.__menuStub.clear() })
-await page.locator('.gp-tabbar [role="tab"]', { hasText: '总览' }).click()
+await page.locator('.gp-tabbar [role="tab"]', { hasText: '分支管理' }).click()
 await page.waitForSelector('.gp-branch-row', { timeout: 5000 })
 
 // A slash-named branch renders as a nested folder row; the leaf carries the

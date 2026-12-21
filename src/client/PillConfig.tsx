@@ -22,6 +22,7 @@ import { gitPanelRemoteOf, queryAs, SESSION_PLACEHOLDER } from './rpc.js'
 import type { ClientCtx, ConfigFormsFace } from './rpc.js'
 import type { ChangesViewMode, FontDelta, GitPanelPlacement, GraphStyle, MarkerStyle, ModelCatalogGroup, SuggestLanguage } from './types.js'
 import { readMarkerStyle } from './marker-style.js'
+import { readCommitTimeFormat, type CommitTimeFormat } from './time.js'
 import { EDITABLE_EXTENSIONS, EDITABLE_FILENAMES, MARKER_STYLES, REPO_LIMITS, SUGGEST_LANGUAGES, SUGGEST_LANGUAGE_DEFAULT, SUGGEST_LIMITS } from './types.js'
 import type { GitKey } from './locales.js'
 
@@ -96,10 +97,12 @@ export function PillConfig({ ctx, t }: PillConfigProps): JSX.Element {
   const [pendingView, setPendingView] = useState<DiffView | null>(null)
   const [pendingChangesView, setPendingChangesView] = useState<ChangesViewMode | null>(null)
   const [pendingGraph, setPendingGraph] = useState<GraphStyle | null>(null)
+  const [pendingCommitTime, setPendingCommitTime] = useState<CommitTimeFormat | null>(null)
   const [pendingFont, setPendingFont] = useState<FontDelta | null>(null)
   const [pendingSuggest, setPendingSuggest] = useState<boolean | null>(null)
   const [pendingDetect, setPendingDetect] = useState<boolean | null>(null)
   const [pendingSessionFollow, setPendingSessionFollow] = useState<boolean | null>(null)
+  const [pendingRememberRepo, setPendingRememberRepo] = useState<boolean | null>(null)
   const [pendingFollow, setPendingFollow] = useState<boolean | null>(null)
   const [pendingFold, setPendingFold] = useState<boolean | null>(null)
   const [pendingEdit, setPendingEdit] = useState<boolean | null>(null)
@@ -177,6 +180,8 @@ export function PillConfig({ ctx, t }: PillConfigProps): JSX.Element {
   // A host from before issue #171 declares no `hideComposer`: the row stays
   // hidden rather than writing a field that host cannot store.
   const canHideComposer = nsSchema !== undefined && namespaceDeclares(nsSchema, 'hideComposer')
+  const canSetCommitTime = nsSchema !== undefined && namespaceDeclares(nsSchema, 'commitTimeFormat')
+  const canRememberRepo = nsSchema !== undefined && namespaceDeclares(nsSchema, 'rememberSessionRepo')
   // The appearance may be absent on a host from before #165: then the old
   // boolean decides, so an "off" profile keeps reading as off. It is also
   // absent on a *migrated* profile — the host derives off from the legacy
@@ -194,11 +199,13 @@ export function PillConfig({ ctx, t }: PillConfigProps): JSX.Element {
   const diffView: DiffView = pendingView ?? (snap?.value?.defaultDiffView === 'split' ? 'split' : 'unified')
   const changesView: ChangesViewMode = pendingChangesView ?? (snap?.value?.changesView === 'tree' ? 'tree' : 'flat')
   const graphStyle: GraphStyle = pendingGraph ?? (snap?.value?.graphStyle === 'compact' ? 'compact' : 'parallel')
+  const commitTimeFormat = pendingCommitTime ?? readCommitTimeFormat(snap?.value?.commitTimeFormat)
   const fontDelta: FontDelta = pendingFont
     ?? (snap?.value?.fontDelta === -1 || snap?.value?.fontDelta === 1 ? (snap.value.fontDelta as FontDelta) : 0)
   const suggestEnabled = pendingSuggest ?? (typeof snap?.value?.suggestEnabled === 'boolean' ? (snap.value.suggestEnabled as boolean) : true)
   const detectCheckouts = pendingDetect ?? (typeof snap?.value?.detectCheckouts === 'boolean' ? (snap.value.detectCheckouts as boolean) : true)
   const followSessionCheckout = pendingSessionFollow ?? (typeof snap?.value?.followSessionCheckout === 'boolean' ? (snap.value.followSessionCheckout as boolean) : true)
+  const rememberSessionRepo = pendingRememberRepo ?? (snap?.value?.rememberSessionRepo !== false)
   const filesFollowRepo = pendingFollow ?? (typeof snap?.value?.filesFollowRepo === 'boolean' ? (snap.value.filesFollowRepo as boolean) : false)
   const collapseReposOnPick = pendingFold ?? (typeof snap?.value?.collapseReposOnPick === 'boolean' ? (snap.value.collapseReposOnPick as boolean) : false)
   const allowFileEdit = pendingEdit ?? (typeof snap?.value?.allowFileEdit === 'boolean' ? (snap.value.allowFileEdit as boolean) : true)
@@ -284,7 +291,8 @@ export function PillConfig({ ctx, t }: PillConfigProps): JSX.Element {
       const ok = await form.set(field, next)
       clearPending()
       if (!ok) setFailed(true)
-      else resyncAfterWrite()
+      // 提交时间格式由设置镜像直接驱动，无需重新查询 Git 快照。
+      else if (field !== 'commitTimeFormat') resyncAfterWrite()
     } catch {
       clearPending()
       setFailed(true)
@@ -343,6 +351,12 @@ export function PillConfig({ ctx, t }: PillConfigProps): JSX.Element {
     return commitField('graphStyle', next, () => setPendingGraph(null))
   }
 
+  const setCommitTime = (next: CommitTimeFormat): Promise<void> => {
+    if (next === commitTimeFormat) return Promise.resolve()
+    setPendingCommitTime(next)
+    return commitField('commitTimeFormat', next, () => setPendingCommitTime(null))
+  }
+
   const setFont = (next: FontDelta): Promise<void> => {
     if (next === fontDelta) return Promise.resolve()
     setPendingFont(next)
@@ -362,6 +376,11 @@ export function PillConfig({ ctx, t }: PillConfigProps): JSX.Element {
   const toggleSessionFollow = (next: boolean): Promise<void> => {
     setPendingSessionFollow(next)
     return commitField('followSessionCheckout', next, () => setPendingSessionFollow(null))
+  }
+
+  const toggleRememberRepo = (next: boolean): Promise<void> => {
+    setPendingRememberRepo(next)
+    return commitField('rememberSessionRepo', next, () => setPendingRememberRepo(null))
   }
 
   const toggleFilesFollow = (next: boolean): Promise<void> => {
@@ -790,6 +809,15 @@ export function PillConfig({ ctx, t }: PillConfigProps): JSX.Element {
           (v) => t(v === 'parallel' ? 'cfg.graphParallel' : 'cfg.graphCompact'), busy || snap?.writable === false)),
       h('p', { key: 'graphhint', className: 'gp-cfg__hint' }, t('cfg.graphHint')),
     ]),
+    canSetCommitTime
+      ? field('commitTimeFormat', [
+        h('h3', { key: 'title', className: 'gp-cfg__title' }, t('cfg.commitTimeTitle')),
+        h('div', { key: 'seg', className: 'gp-seg gp-cfg__seg' },
+          segButtons<CommitTimeFormat>(['relative', 'absolute'], commitTimeFormat, (v) => { void setCommitTime(v) },
+            (v) => t(v === 'relative' ? 'cfg.commitTimeRelative' : 'cfg.commitTimeAbsolute'), busy || snap?.writable === false)),
+        h('p', { key: 'hint', className: 'gp-cfg__hint' }, t('cfg.commitTimeHint')),
+      ])
+      : null,
     field('font', [
       h('h3', { key: 'fonttitle', className: 'gp-cfg__title' }, t('cfg.fontTitle')),
       h('div', { key: 'fontseg', className: 'gp-seg gp-cfg__seg' },
@@ -924,6 +952,19 @@ export function PillConfig({ ctx, t }: PillConfigProps): JSX.Element {
       ]),
       h('p', { key: 'dethint', className: 'gp-cfg__hint' }, t('cfg.detectHint')),
     ]),
+    canRememberRepo
+      ? field('rememberSessionRepo', [
+        h('label', { key: 'row', className: 'gp-cfg__row' }, [
+          h('input', {
+            key: 'switch', type: 'checkbox', role: 'switch', className: 'gp-cfg__switch',
+            checked: rememberSessionRepo, disabled: busy || snap?.writable === false,
+            onChange: (e: ChangeEvent<HTMLInputElement>) => { void toggleRememberRepo(e.currentTarget.checked) },
+          }),
+          h('span', { key: 'text', className: 'gp-cfg__text' }, t('cfg.rememberSessionRepoToggle')),
+        ]),
+        h('p', { key: 'hint', className: 'gp-cfg__hint' }, t('cfg.rememberSessionRepoHint')),
+      ])
+      : null,
     field('sessionfollow', [
       h('label', { key: 'sfrow', className: 'gp-cfg__row' }, [
         h('input', {

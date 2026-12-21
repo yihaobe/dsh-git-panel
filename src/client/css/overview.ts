@@ -15,7 +15,9 @@ export const CSS = `
 /* Positioned: the branch rows' travelling fill is measured from this box. The
  * rows are flush with the column's left edge and square there, so the fill is
  * too: the select bar stays a straight vertical line. */
-.gp-col-left__scroll{position:relative;flex:1;min-height:0;overflow-y:auto}
+.gp-col-left__scroll{position:relative;flex:1;min-height:0;overflow-y:auto;scroll-padding-top:30px}
+.gp-branch-search{position:sticky;top:0;z-index:2}
+.gp-branch-search__empty{padding:8px 10px;font-size:12px;color:var(--dsw-alias-label-tertiary);overflow-wrap:anywhere}
 .gp-col--mid{flex:1 1 0;min-width:150px}
 .gp-col--right{flex:0 1 340px;min-width:190px;display:flex;flex-direction:column;min-height:0}
 /* drag handle between two columns: a thin hit area with a hairline center that
@@ -31,6 +33,9 @@ export const CSS = `
  * sits flush against the panel edge; only the right end is rounded. */
 .gp-branch-row{display:flex;align-items:center;gap:6px;padding:4px 10px 4px 22px;cursor:pointer;border-radius:0 6px 6px 0;font-size:12px;color:var(--dsw-alias-label-primary);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .gp-branch-row:hover{background:var(--dsw-alias-interactive-bg-hover)}
+.gp-branch-row--head-filter{box-sizing:border-box;width:100%;border:0;background:transparent;font-family:inherit;line-height:inherit;text-align:left;padding-left:10px}
+.gp-branch-row--head-filter:disabled{cursor:default;background:transparent;color:var(--dsw-alias-label-tertiary)}
+.gp-branch-row--head-filter:focus-visible{outline:2px solid var(--dsw-alias-state-business-primary);outline-offset:-2px}
 .gp-branch-row--active,.gp-branch-row--active:hover{color:var(--dsw-alias-state-business-primary);background:transparent}
 .gp-branch-row--current .gp-tree-name{font-weight:600}
 .gp-branch-row__ic--current,.gp-branch-row__ic--primary{color:var(--dsw-alias-state-warn-primary,var(--dsw-alias-state-business-primary))}

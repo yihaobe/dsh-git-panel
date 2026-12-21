@@ -21,7 +21,7 @@ import { OverviewTab } from './OverviewTab.js'
 import { ChangesTab } from './ChangesTab.js'
 import { FilesTab } from './FilesTab.js'
 import { autoPickRepo, filesRootRows, gitRepoForFilesRoot, listVerdict, repoChoices, repoChoicesWithBranch, repoListIncomplete, repoProbeFailed as listProbeFailed } from './repo-list.js'
-import { CommitIcon, DiffIcon, FilesIcon } from './icons.js'
+import { BranchIcon, DiffIcon, FilesIcon } from './icons.js'
 import { usePanelLayout } from './layout.js'
 import { isCramped, panelMode, STACKED_TIGHT_BP } from './panel-fit.js'
 import { hasConfigForms, writePanelConfigField } from './config-write.js'
@@ -34,7 +34,6 @@ import { workspaceHintMessage } from './workspace-hint.js'
 import { flowRepoContext } from './flow-repo.js'
 import { discardUnsavedEdit, hasUnsavedEdit } from './edit-store.js'
 import { NoticeBar } from './notice.js'
-import { VersionBar } from './version-bar.js'
 import { usePageVisibility } from './use-page-visibility.js'
 import { clearFilesRootPin, filesRootPick, filesRootSelector, filesRootVersion, hasRepoPick, pickFilesRoot, knownFilesFollowConfig, resumeFilesRootFollow, selectedRepo, selectRepo, pinnedFilesRoot, subscribeRepoSelection, syncFilesFollowConfig, withRepo } from './repo-select.js'
 import type { UseProjection } from './follow-checkout.js'
@@ -44,6 +43,7 @@ import { PanelRootContext } from './panel-root.js'
 import { usePanelMenu } from './use-panel-menu.js'
 import { useMenuActive } from './use-menu-active.js'
 import { TipSuppressedContext } from './tip-context.js'
+import { CommitTimeContext, useCommitTimePreference } from './commit-time-context.js'
 import { contextMenusOf } from './menu-register.js'
 import { insertSessionQuote, quoteAvailable, sessionDraft } from './quote.js'
 import { menuSampleOf } from './menu-sample.js'
@@ -164,6 +164,7 @@ export function Panel({ ctx, sessionId, t, host = 'conversation', visible, useCo
   // The font stepper writes through the settings form; without it the control
   // would silently no-op, so it is not rendered at all.
   const fontWritable = hasConfigForms(ctx)
+  const commitTimeFormat = useCommitTimePreference(ctx)
   // git not installed degrades to the file browser too; inside a repo we add a
   // notice, outside one it is a silent fallback (same as not-a-git-repo).
   const gitUnavailable = view.state === 'error' && view.error.code === 'git-unavailable'
@@ -194,17 +195,8 @@ export function Panel({ ctx, sessionId, t, host = 'conversation', visible, useCo
   const filesVisited = visited.current.tabs.has('files')
 
   useEffect(() => {
-    if (!hasSession(sessionId)) return
-    if (filesOnly) {
-      // The browser is the only page here, so a pick of any other tab still
-      // lands on it. A switch in flight is the exception: the pick may land on
-      // a checkout, and its target tab must survive until the new sample says
-      // whether it exists.
-      if (selection?.sessionId === sessionId && selection.tab === 'files') return
-      if (repoSwitching) return
-      setSelection({ sessionId, tab: 'files' })
-      return
-    }
+    // 文件浏览是当前快照的临时回退；仓库恢复后仍按真实选择或新快照决定页签。
+    if (!hasSession(sessionId) || filesOnly || repoSwitching) return
     // A pending pill jump outranks both the restored pick and the stored
     // selection: it is an explicit request, consumed once per mount.
     const pending = takeSubTab(sessionId)
@@ -244,7 +236,7 @@ export function Panel({ ctx, sessionId, t, host = 'conversation', visible, useCo
   // Stash the sub-tab the panel is leaving on so a quick return restores it.
   // A ref carries the latest value into the unmount-only cleanup.
   const leavingRef = useRef<{ sessionId?: string; tab: SubTab | null }>({ tab: null })
-  leavingRef.current = { sessionId, tab: activeTab }
+  leavingRef.current = { sessionId, tab: pickedTab }
   useEffect(() => () => {
     const { sessionId: sid, tab } = leavingRef.current
     if (sid !== undefined && tab !== null) stashSubTab(sid, tab)
@@ -340,9 +332,12 @@ export function Panel({ ctx, sessionId, t, host = 'conversation', visible, useCo
   // Shared checkout lifecycle aligns the controller in the selection event,
   // so requests never tag a new selector with the previous checkout's sample.
   const switchRepo = (next: string, options: { readonly persist?: boolean; readonly intent?: boolean } = {}): boolean => {
-    if (!hasSession(sessionId) || next === repo) return false
+    if (!hasSession(sessionId)) return false
+    // 显式点击自动选中的仓库也表示用户希望记住它，但不重复切页。
+    if (next === repo && options.persist === false) return false
     selectRepo(sessionId, next, { persist: options.persist !== false, intent: options.intent !== false })
-    return true
+    if (options.persist !== false) void remote.repoPick({ sessionId, repo: next })
+    return next !== repo
   }
 
   const chooseRepo = (next: string, persist = true): void => {
@@ -535,7 +530,7 @@ export function Panel({ ctx, sessionId, t, host = 'conversation', visible, useCo
     files: { full: 'tab.files', short: 'tab.filesShort' },
   }
   const tabIcons: Record<SubTab, JSX.Element> = {
-    overview: h(CommitIcon, { size: 14 }),
+    overview: h(BranchIcon, { size: 14 }),
     changes: h(DiffIcon, { size: 14 }),
     files: h(FilesIcon, { size: 14 }),
   }
@@ -809,12 +804,12 @@ export function Panel({ ctx, sessionId, t, host = 'conversation', visible, useCo
     // A pick may target a page the current sample cannot offer yet (a cwd
     // without a checkout picking one of its nested repositories). Clamping now
     // would undo the pick before the new sample says the page exists.
-    if (repoSwitching) return
+    if (filesOnly || repoSwitching) return
     const keys = tabKeyList === '' ? [] : tabKeyList.split(' ')
     if (keys.includes(selection.tab)) return
     const fallback = keys[0]
     if (fallback !== undefined) setSelection({ sessionId, tab: fallback as SubTab })
-  }, [sessionId, tabKeyList, selection?.sessionId, selection?.tab, repoSwitching])
+  }, [sessionId, tabKeyList, selection?.sessionId, selection?.tab, filesOnly, repoSwitching])
 
   // Every tab in `tabs` always gets its own role=tabpanel node — in the ready
   // view and in the loading / no-cwd / error / files-only states alike — so a
@@ -1126,12 +1121,7 @@ export function Panel({ ctx, sessionId, t, host = 'conversation', visible, useCo
           if (picked !== undefined && hasSession(sessionId)) setSelection({ sessionId, tab: picked.key })
         },
       }),
-      // Trailing cluster (font stepper + version bar). `display:contents` in the
-      // wide layout keeps it transparent to the tab-bar flex (identical to the
-      // flat layout). Compact drops both: the font step lives on the plugin
-      // config page, and the version cluster would cost a second tab-bar row.
-      // The stepper also requires the settings form (configForms) to write
-      // back; without it the control would silently no-op.
+      // 右侧保留切换状态和可写的字号控件，窄屏可从插件设置调整字号。
       h('div', { key: 'trailing', className: 'gp-tabbar__trailing' }, [
         // The body keeps the previous sample while a switch is in flight; this
         // badge is what tells the dimmed panes apart from a stuck panel.
@@ -1148,12 +1138,6 @@ export function Panel({ ctx, sessionId, t, host = 'conversation', visible, useCo
             h('button', { key: 'reset', type: 'button', className: 'gp-font__reset', 'aria-pressed': fontDelta === 0, onClick: () => adjustFont(0), 'aria-label': t('panel.fontReset') }, 'A'),
             h('button', { key: 'inc', type: 'button', className: 'gp-font__increase', 'aria-pressed': fontDelta === 1, onClick: () => adjustFont(1), 'aria-label': t('panel.fontIncrease') }, 'A+'),
           ]),
-        // The version cluster needs the wide bar's horizontal room, so every
-        // narrow mode drops it. Compact has no spare row at all; stacked spends
-        // its row on the tabs plus the font stepper, and an icon-only pill there
-        // reads as "refresh this panel" rather than "check for a new version".
-        // The check therefore stays a wide-layout control.
-        compact || stacked ? null : h(VersionBar, { key: 'ver', remote, t }),
       ]),
     ]),
     // Inert while a switch is in flight: the panes still show the previous
@@ -1185,6 +1169,7 @@ export function Panel({ ctx, sessionId, t, host = 'conversation', visible, useCo
       },
       ...inertAttr(repoSwitching), ...(repoSwitching ? { 'aria-busy': 'true' } : {}) },
       h(PanelRootContext.Provider, { value: rootEl },
-        h(PanelMenuContext.Provider, { value: panelMenu }, body))),
+        h(PanelMenuContext.Provider, { value: panelMenu },
+          h(CommitTimeContext.Provider, { value: commitTimeFormat }, body)))),
   ]))
 }

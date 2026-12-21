@@ -1747,8 +1747,10 @@ const failures = []
     // `repo-list` is the one query that spans the whole workspace — it has to
     // stay untagged, or the list could not offer the checkouts it switches
     // between.
-    const scoped = (calls) => calls.filter((call) => call.kind !== 'repo-list')
+    // 偏好写入仅保存会话选择，不是针对回放快照发起的 Git 查询。
+    const scoped = (calls) => calls.filter((call) => call.kind !== 'repo-list' && call.endpoint !== 'dbGitPanel/repoPick')
     const nestedCalls = seen.afterNested.calls
+    assert.deepEqual(nestedCalls.filter((call) => call.endpoint === 'dbGitPanel/repoPick').map((call) => call.repo), ['site'])
     // The switch never blanks the panel: the previous sample stays up, dimmed,
     // with a badge naming the reason, and the list keeps its rows.
     assert.equal(seen.duringSwitch.switching, true, 'the switch is announced instead of collapsing the panel')
@@ -1769,6 +1771,7 @@ const failures = []
     assert.ok(scoped(nestedCalls).every((call) => call.repo === 'site'), 'every repository-scoped request carries the picked checkout: ' + JSON.stringify(nestedCalls))
     assert.equal(seen.backDuring.switching, false, 'a checkout read moments ago turns the page without dimming')
     assert.equal(seen.backDuring.rows[0].active, true, 'the replayed sample checks the workspace row at once')
+    assert.deepEqual(seen.backDuring.calls.filter((call) => call.endpoint === 'dbGitPanel/repoPick').map((call) => call.repo), [''])
     assert.deepEqual(scoped(seen.backDuring.calls).map((call) => call.endpoint), ['dbGitPanel/snapshot'], 'the replay starts no sub-query before the calibrating sample lands: ' + JSON.stringify(seen.backDuring.calls))
     assert.equal(seen.afterBack.activeTab, 'tab.overview', 'switching back stays on the overview')
     assert.deepEqual(seen.afterBack.rows.map((row) => row.active), [true, false, false], 'and marks the workspace checkout again')

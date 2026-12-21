@@ -18,7 +18,7 @@ function rowsFor(sessionId, names = ['a', 'b']) {
 }
 const transport = (value) => ({ ok: true, value })
 
-function setup(t, { snapshotError } = {}) {
+function setup(t, { snapshotError, repoPick = () => ({ enabled: false }) } = {}) {
   disposeAll()
   t.mock.timers.enable({ apis: ['setTimeout'] })
   const prefix = `registry-checkouts-${++nextId}`
@@ -26,6 +26,7 @@ function setup(t, { snapshotError } = {}) {
   const snapshots = [], queries = [], mounts = []
   bindContext({ get: () => ({ rpc: {
     call: async (_, endpoint, { args: { request } }, signal) => {
+      if (endpoint === 'dbGitPanel/repoPick') return transport(await repoPick(request))
       if (endpoint === 'dbGitPanel/snapshot') {
         snapshots.push({ request, signal })
         if (snapshotError !== undefined) return transport({ ok: false, error: { code: snapshotError, cwd: rootFor(request.sessionId) } })
@@ -67,6 +68,44 @@ function surface(sessionId, active, directory, discover) {
   const checkouts = useCheckouts(sessionId, active, directory, discover)
   return { view, ...checkouts }
 }
+
+test('偏好读取超时不阻断仓库列表，迟到的偏好不能改变当前仓库', async (t) => {
+  const pending = Promise.withResolvers()
+  const f = setup(t, { repoPick: () => pending.promise }), sid = f.sid('timeout')
+  const panel = f.mount(() => surface(sid, true, null, true))
+  await drain()
+  await f.answer(0)
+  await f.advance(2000)
+  assert.equal(panel.value.ready, true)
+  pending.resolve({ enabled: true, repo: 'site' })
+  await drain()
+  assert.equal(selectedRepo(sid), '')
+})
+
+test('旧的仓库恢复响应不得覆盖手动选择', async (t) => {
+  const pending = Promise.withResolvers()
+  const f = setup(t, { repoPick: () => pending.promise }), sid = f.sid('manual')
+  f.mount(() => surface(sid, true, rootFor(sid), true))
+  await drain()
+  await f.answer(0)
+  selectRepo(sid, 'site')
+  pending.resolve({ enabled: true, repo: selector('b') })
+  await drain()
+  assert.equal(selectedRepo(sid), 'site')
+  assert.equal(controllerFor(sid).getRepo(), 'site')
+})
+
+test('恢复选择先验证仓库列表，优先于会话目录跟随且不反写宿主', async (t) => {
+  const calls = []
+  const f = setup(t, { repoPick: (request) => { calls.push(request); return { enabled: true, repo: 'site' } } })
+  const sid = f.sid('restore')
+  f.mount(() => surface(sid, true, `${rootFor(sid)}/${selector('a')}`, true))
+  await drain()
+  assert.equal(selectedRepo(sid), '')
+  await f.answer(0)
+  assert.equal(controllerFor(sid).getRepo(), 'site')
+  assert.deepEqual(calls, [{ sessionId: sid }])
+})
 
 test('real registry hooks share one discovery and do not rescan on projection rerenders', async (t) => {
   const f = setup(t), sid = f.sid('shared')

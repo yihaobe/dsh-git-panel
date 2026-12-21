@@ -4,9 +4,10 @@
  * and samples the selection. Reads need a visible surface, not an open panel.
  */
 import type { GitController } from './controller.js'
+import { hasUnsavedEdit } from './edit-store.js'
 import { planFollow, type FollowPlanState } from './follow-checkout.js'
 import { listVerdict, repoListIncomplete, repoProbeFailed, sampleVerdict } from './repo-list.js'
-import { clearRepoPick, followRepo, hasRepoPick, repoPickRevision, selectedRepo, subscribeRepoSelection } from './repo-select.js'
+import { clearRepoPick, followRepo, hasRepoPick, repoPickRevision, selectedRepo, selectRepo, subscribeRepoSelection } from './repo-select.js'
 import { queryAs, type GitPanelRemote } from './rpc.js'
 import { REPO_LIMITS, type GitRepoList } from './types.js'
 
@@ -56,6 +57,7 @@ export class CheckoutController {
   private generation = 0
   private reading = false
   private readQueued = false
+  private restorePending = true
   private disposed = false
   private reconciling = false
   private readonly stopView: () => void
@@ -176,17 +178,33 @@ export class CheckoutController {
       const abort = new AbortController()
       this.abort = abort
       this.reading = true
-      void this.remote.query({ sessionId: this.sessionId, query: { kind: 'repo-list' } }, abort.signal)
-        .then((result) => {
+      // 首次发现并行读取长期偏好，在发布列表、触发自动选择之前完成校验。
+      const sessionId = this.sessionId
+      const restore = this.restorePending && !hasRepoPick(sessionId) && repoPickRevision(sessionId) === 0
+      void Promise.all([
+        this.remote.query({ sessionId, query: { kind: 'repo-list' } }, abort.signal),
+        restore ? this.readSavedRepo(abort.signal) : undefined,
+      ])
+        .then(([result, saved]) => {
           if (this.disposed || generation !== this.generation || !this.active) return
           const listed = queryAs(result, 'repo-list')
           if (listed === null) return
+          this.restorePending = false
+          const repos = Array.isArray(listed.repos) ? listed.repos : []
+          if (saved !== undefined
+            && repoPickRevision(sessionId) === 0 && !hasRepoPick(sessionId) && !hasUnsavedEdit(sessionId)) {
+            const verdict = listVerdict(repos, saved)
+            if (verdict === 'keep') selectRepo(sessionId, saved, { intent: false })
+            else if (verdict === 'forget' && !repoListIncomplete(listed)) {
+              void this.remote.repoPick({ sessionId, repo: null, expectedRepo: saved })
+            }
+          }
           this.reading = false
           // Spread: the reply carries fields this client does not read yet, and
           // rebuilding it by hand would silently drop them (src/host/queries.ts).
           this.publish({
             ...listed,
-            repos: Array.isArray(listed.repos) ? listed.repos : [],
+            repos,
             cwd: typeof listed.cwd === 'string' ? listed.cwd : '',
           }, true)
         })
@@ -201,6 +219,21 @@ export class CheckoutController {
     })
   }
 
+
+  /** 偏好服务缓慢或缺失时不能阻塞仓库列表，超时后的回复也不能再切换仓库。 */
+  private async readSavedRepo(signal: AbortSignal): Promise<string | undefined> {
+    let timer: ReturnType<typeof setTimeout> | undefined
+    try {
+      const pick = await Promise.race([
+        this.remote.repoPick({ sessionId: this.sessionId }, signal),
+        new Promise<undefined>((resolve) => { timer = setTimeout(() => resolve(undefined), 2000) }),
+      ])
+      if (pick && 'enabled' in pick && pick.enabled && typeof pick.repo === 'string') return pick.repo
+    } catch { /* 旧版 Host 或连接不可用，仍按标签页记录选择。 */ } finally {
+      clearTimeout(timer)
+    }
+    return undefined
+  }
 
   private cancelRead(notify = true): void {
     this.generation += 1
@@ -224,6 +257,9 @@ export class CheckoutController {
         : repo !== '' && this.active && this.snapshot.ready && !this.reading && this.snapshot.list !== null && !repoListIncomplete(this.snapshot.list)
           ? listVerdict(this.snapshot.list.repos, repo) : 'keep'
       if (verdict !== 'keep') {
+        if (verdict === 'forget' && hasRepoPick(this.sessionId)) {
+          void this.remote.repoPick({ sessionId: this.sessionId, repo: null, expectedRepo: repo })
+        }
         clearRepoPick(this.sessionId, { forget: verdict === 'forget' })
         repo = selectedRepo(this.sessionId)
       }

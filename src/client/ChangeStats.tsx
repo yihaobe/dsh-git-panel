@@ -1,9 +1,10 @@
 /** Changes-page statistics bar: file count / line changes / last-change time. */
-import { createElement as h } from 'react'
+import { createElement as h, useContext } from 'react'
 import type { JSX } from 'react'
 import type { WorktreeStats } from './types.js'
 import type { GitKey } from './locales.js'
-import { absoluteTime, timeAgo } from './time.js'
+import { absoluteDateTime, absoluteTime, formatCommitTime, timeAgo } from './time.js'
+import { CommitTimeContext } from './commit-time-context.js'
 import { PlatformTip } from './platform-tip.js'
 
 interface StatsProps {
@@ -22,6 +23,7 @@ interface StatsProps {
 
 export function ChangeStats({ stats, compact = false, showTimes = true, t }: StatsProps): JSX.Element {
   const now = Date.now()
+  const format = useContext(CommitTimeContext)
   const items: JSX.Element[] = [
     h('span', { key: 'files', className: 'gp-stats__item gp-stats__chip' }, t('stats.files', { n: stats.fileCount })),
     h('span', { key: 'lines', className: 'gp-stats__item gp-stats__chip' }, [
@@ -52,7 +54,7 @@ export function ChangeStats({ stats, compact = false, showTimes = true, t }: Sta
     times.push(h('span', { key: 'lc', className: 'gp-stats__item', title: absoluteTime(stats.lastChangeAt) }, t('stats.lastChange', { time: timeAgo(stats.lastChangeAt, now, t) })))
   }
   if (stats.headCommittedAt !== null) {
-    times.push(h('span', { key: 'hc', className: 'gp-stats__item', title: absoluteTime(stats.headCommittedAt) }, t('stats.lastCommit', { time: timeAgo(stats.headCommittedAt, now, t) })))
+    times.push(h('span', { key: 'hc', className: 'gp-stats__item', title: absoluteDateTime(stats.headCommittedAt) }, t('stats.lastCommit', { time: formatCommitTime(stats.headCommittedAt, now, t, format) })))
   }
   const timesBlock = times.length > 0
     ? h('span', { key: 'times', className: 'gp-stats__times' }, times)

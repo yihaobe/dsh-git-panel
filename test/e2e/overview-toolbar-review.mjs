@@ -94,7 +94,7 @@ await page.evaluate(async (snap) => {
   await new Promise((r) => setTimeout(r, 700))
   window.__panelHost = panelHost
   // Clean repo lands on the overview; make sure the history tab is active.
-  const tab = [...document.querySelectorAll('.gp-tabbar [role="tab"]')].find((t) => (t.textContent || '').includes('总览'))
+  const tab = [...document.querySelectorAll('.gp-tabbar [role="tab"]')].find((t) => (t.textContent || '').includes('分支'))
   if (tab && !document.querySelector('.gp-overview')) { tab.click(); await new Promise((r) => setTimeout(r, 600)) }
   window.__readToolbar = () => {
     const tb = document.querySelector('.gp-history .gp-toolbar')

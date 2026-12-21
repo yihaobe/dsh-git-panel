@@ -11,7 +11,7 @@
  * branches does not mount them all, which is also why the cursor is revealed by
  * offset (`revealOffset`) rather than by `scrollIntoView`.
  */
-import { createElement as h, useEffect, useId, useMemo, useRef, useState } from 'react'
+import { createElement as h, useContext, useEffect, useId, useMemo, useRef, useState } from 'react'
 import type { JSX } from 'react'
 import { StateDot } from '@deepseek-ai/dsh-client-ui-primitives'
 import type { GitKey } from './locales.js'
@@ -23,7 +23,8 @@ import {
 import { buildTops, windowRange } from './virtual-list.js'
 import { useViewportTracker } from './use-viewport.js'
 import { BranchCurrentIcon, BranchIcon, CommitIcon, FileIcon, HistoryIcon, SearchIcon, TagIcon } from './icons.js'
-import { absoluteTime, timeAgo } from './time.js'
+import { absoluteDateTime, formatCommitTime } from './time.js'
+import { CommitTimeContext } from './commit-time-context.js'
 
 export interface ComparePickerProps {
   /** Which picker: refs (grouped) or this file's commits. */
@@ -55,6 +56,7 @@ export function ComparePicker({ mode, title, path, candidates, loading, failed, 
   const [cursor, setCursor] = useState(0)
   // One clock per mount: relative times do not tick while the picker is open.
   const [now] = useState(() => Date.now())
+  const format = useContext(CommitTimeContext)
   const listId = useId()
   const filtered = useMemo(() => filterCandidates(candidates ?? [], needle), [candidates, needle])
   const rows = useMemo(() => compareRows(filtered), [filtered])
@@ -124,8 +126,8 @@ export function ComparePicker({ mode, title, path, candidates, loading, failed, 
       onClick: () => pick(ref),
     }
     if (ref.group === 'commit') {
-      const when = ref.dateIso === undefined ? '' : timeAgo(ref.dateIso, now, t)
-      return h('div', { ...common, title: ref.dateIso === undefined ? undefined : absoluteTime(ref.dateIso) }, [
+      const when = ref.dateIso === undefined ? '' : formatCommitTime(ref.dateIso, now, t, format)
+      return h('div', { ...common, title: ref.dateIso === undefined ? undefined : absoluteDateTime(ref.dateIso) }, [
         h('span', { key: 'i', className: 'gp-compare__icon' }, h(CommitIcon, { size: 14 })),
         h('span', { key: 'b', className: 'gp-compare__body' }, [
           h('span', { key: 'l', className: 'gp-compare__label' }, ref.label),

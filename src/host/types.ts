@@ -13,16 +13,30 @@
  * reflection: the Gateway reads each host method's parameter list from its
  * source text, so the parameter NAMES are the wire argument keys. The client
  * therefore sends every request as `{ args: { request } }`, and this list is
- * what keeps the two halves naming the same seven endpoints — a client method
+ * what keeps the two halves naming the same endpoints — a client method
  * outside it fails typecheck, and `test/unit/plugin-contract.test.mjs` pins
  * one host method (with a `request` first parameter) per entry.
  */
 export const REMOTE_METHODS = [
-  'snapshot', 'run', 'query', 'suggest', 'version', 'openFile', 'writeFile',
+  'snapshot', 'run', 'query', 'suggest', 'version', 'openFile', 'writeFile', 'repoPick',
 ] as const
 
 /** One endpoint name from {@link REMOTE_METHODS}. */
 export type RemoteMethod = (typeof REMOTE_METHODS)[number]
+
+export interface GitRepoPickRequest {
+  readonly sessionId: string
+  /** 省略时读取，null 清除，空字符串为手动选择会话根仓库。 */
+  readonly repo?: string | null
+  /** 清理失效记录时，只删除仍匹配的选择。 */
+  readonly expectedRepo?: string
+}
+
+export interface GitRepoPickResult {
+  readonly enabled: boolean
+  /** 仅为仓库选择器，不构成路径授权。 */
+  readonly repo?: string
+}
 
 // ── snapshot ─────────────────────────────────────────────────────────────
 
