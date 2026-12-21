@@ -529,7 +529,7 @@ async function headFilter() {
       await waitRequest(page, 0, { ref: '' })
       const head = page.locator('.gp-branch-row--head-filter')
       const compact = layout.width < 500
-      const toggle = page.locator('.gp-history .gp-toolbar [title="按分支筛选"]')
+      const toggle = page.locator('.gp-history .gp-toolbar [title="按分支 / 标签筛选"]')
       if (compact) await toggle.click()
       assert.equal(await head.textContent(), 'HEAD（当前分支）')
       const search = page.locator('.gp-branch-search__input')

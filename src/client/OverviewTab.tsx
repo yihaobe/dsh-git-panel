@@ -26,7 +26,7 @@ import { CommitTimeContext } from './commit-time-context.js'
 import { useBranchTree, useCommitDetail, useHistory, type HistoryFilter } from './overview-hooks.js'
 import { useMenuActive } from './use-menu-active.js'
 import { TipSuppressedContext } from './tip-context.js'
-import { searchPublish } from './history-filter.js'
+import { refFilterAvailable, searchPublish } from './history-filter.js'
 import { useCopyFeedback } from './copy-feedback.js'
 import { fileVersionKey, type FileVersionTarget } from './file-version.js'
 import { useFileVersion } from './use-file-version.js'
@@ -593,16 +593,16 @@ export function OverviewTab({ remote, sessionId, visible = true, defaultDiffView
   }, [opScope, opDialogOpen, opInFlight, opError])
 
   // Switching repositories keeps the page (the panes are not rebuilt), but a
-  // branch filter belongs to the checkout it was picked in: in an unrelated
-  // nested repository that name usually does not exist, so the history would
-  // ask for a ref the branch list cannot even offer to clear. Carry the filter
-  // over only when the new tree still has that branch; the selection goes with
-  // it, since it was a row of the filtered page.
+  // ref filter belongs to the checkout it was picked in: in an unrelated nested
+  // repository that name usually does not exist, so the history would ask for a
+  // ref the branch/tag list cannot even offer to clear. Carry the filter over
+  // only when the new tree still lists it; the selection goes with it, since it
+  // was a row of the filtered page.
   useEffect(() => {
     // HEAD 是随检出变化的符号引用，不是本地或远程分支树中的普通行。
     if (!invalidHead) {
       if (tree === null || filter.ref === null || filter.ref === 'HEAD') return
-      if ([...tree.local, ...tree.remote].some((b) => b.name === filter.ref)) return
+      if (refFilterAvailable(tree, filter.ref)) return
     }
     setFilter((prev) => ({ ...prev, ref: null }))
     detail.clearSelection()
