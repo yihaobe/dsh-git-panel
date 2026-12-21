@@ -63,7 +63,7 @@ page.on('console', (msg) => { if (msg.type() === 'error') errors.push(msg.text()
  * the panel would make is a new snapshot request, so a negative assertion is
  * only read once nothing else is coming.
  */
-async function load({ seed, refuse = null, refuseRoot = null, lists = {}, steps = [] } = {}) {
+async function load({ seed, refuse = null, refuseRoot = null, lists = {}, steps = [], saved = {}, dirty = false } = {}) {
   await page.goto(harness)
   await page.evaluate(({ seed, key, version }) => {
     if (seed === null) sessionStorage.removeItem(key)
@@ -72,7 +72,7 @@ async function load({ seed, refuse = null, refuseRoot = null, lists = {}, steps 
   await page.addScriptTag({ path: resolve(DIR, 'client.js') })
   await page.addScriptTag({ path: resolve(DIR, 'mock-rpc.mjs') })
   const defaults = { repos: [WORKSPACE_REPO, NESTED_REPO], worktrees: 'ok', delayMs: 0 }
-  return page.evaluate(async ({ snap, refuse, refuseRoot, lists, defaults, steps, key }) => {
+  return page.evaluate(async ({ snap, refuse, refuseRoot, lists, defaults, steps, key, saved }) => {
     const { connection } = window.createGitPanelMock(snap)
     const seen = []
     const filesTags = []
@@ -85,6 +85,11 @@ async function load({ seed, refuse = null, refuseRoot = null, lists = {}, steps 
       const request = payload && payload.args && payload.args.request
       const sid = request && typeof request.sessionId === 'string' ? request.sessionId : ''
       const tag = request && typeof request.repo === 'string' ? request.repo : ''
+      if (endpoint === 'dbGitPanel/repoPick') {
+        if (typeof request.repo === 'string') saved[sid] = request.repo
+        if (request.repo === null && request.expectedRepo === saved[sid]) delete saved[sid]
+        return { ok: true, value: { enabled: true, repo: saved[sid] } }
+      }
       if (endpoint === 'dbGitPanel/snapshot') {
         seen.push(sid + ':' + tag)
         const failure = tag === 'site' ? refuse : tag === '' ? refuseRoot : null
@@ -194,14 +199,16 @@ async function load({ seed, refuse = null, refuseRoot = null, lists = {}, steps 
     const notices = [...document.querySelectorAll('.gp-panel .gp-notice__text')].map((node) => node.textContent.trim())
     return {
       tags: tagsOf('sess-1'),
+      saved,
       tagsOf: Object.fromEntries(['sess-1', 'sess-2'].map((sid) => [sid, tagsOf(sid)])),
       active: activeRow(),
+      selectedTab: tabNodes().find((node) => node.getAttribute('aria-selected') === 'true')?.id.split('-').at(-1),
       record: records['sess-1'] ?? null,
       records,
       filesTags,
       notices,
     }
-  }, { snap: SNAP, refuse, refuseRoot, lists, defaults, steps, key: KEY })
+  }, { snap: { ...SNAP, dirty }, refuse, refuseRoot, lists, defaults, steps, key: KEY, saved })
 }
 
 const failures = []
@@ -224,6 +231,35 @@ const only = (record) => ({ 'sess-1': { at: 1, ...record } })
 const SITE = only({ repo: 'site' })
 
 try {
+  await phase('非 Git 根目录冷启动恢复仓库后，按工作区状态选择默认页签', async () => {
+    for (const dirty of [false, true]) {
+      const out = await load({
+        seed: null,
+        refuseRoot: { code: 'not-a-git-repo', cwd: '/mock/workspace' },
+        lists: { 'sess-1': { repos: [NESTED_REPO], delayMs: 120 } },
+        saved: { 'sess-1': 'site' },
+        dirty,
+      })
+      assert.equal(out.error, undefined, out.error)
+      assert.deepEqual(out.tags, ['', 'site'])
+      assert.equal(out.selectedTab, dirty ? 'changes' : 'overview')
+    }
+  })
+
+  await phase('新窗口从宿主恢复手选仓库，保留其他会话和明确选择的根仓库', async () => {
+    const picked = await load({ seed: null, saved: { 'sess-2': '' }, steps: [{ pick: 'site' }] })
+    assert.deepEqual(picked.saved, { 'sess-1': 'site', 'sess-2': '' })
+    const restored = await load({ seed: null, saved: picked.saved })
+    assert.equal(restored.active, 'site')
+    assert.equal(restored.record?.repo, 'site')
+    const pinned = await load({ seed: only({ rootPick: true }), saved: picked.saved })
+    assert.equal(pinned.tags.at(-1), '')
+    assert.deepEqual(pinned.saved, picked.saved)
+    const stale = await load({ seed: null, saved: picked.saved, lists: { 'sess-1': { repos: [WORKSPACE_REPO, STALE_REPO] } } })
+    assert.deepEqual(stale.saved, { 'sess-2': '' })
+    assert.ok(!stale.tags.includes('site'))
+  })
+
   await phase('a pick writes the tab record', async () => {
     const out = await load({ seed: null, steps: [{ pick: 'site' }] })
     assert.equal(out.error, undefined, out.error)

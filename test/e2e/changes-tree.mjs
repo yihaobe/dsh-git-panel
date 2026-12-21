@@ -511,7 +511,7 @@ async function stackedScenario() {
       t: ctx.locale.bind('dbGitPanel'),
     }))
   }, DIRTY)
-  await page.locator('.gp-panel [role="tab"]', { hasText: '变更记录' }).click()
+  await page.locator('.gp-panel [role="tab"]', { hasText: '变更历史' }).click()
   await page.locator('.gp-changes__toolbar').waitFor()
   await page.waitForFunction(() => window.__gpFixture.queries.includes('stash-list'))
   await flush(page)

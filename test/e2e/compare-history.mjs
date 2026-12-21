@@ -333,7 +333,7 @@ assert.equal(await page.locator('.gp-chip--filter').count(), 1)
 // other writes it opens the existing confirmation, and the detach runs only
 // once that is answered.
 await boot(page, CAPS, COMMITS.length)
-await page.locator('.gp-tabbar [role="tab"]', { hasText: '总览' }).click()
+await page.locator('.gp-tabbar [role="tab"]', { hasText: '分支管理' }).click()
 await page.waitForTimeout(500)
 await page.evaluate(() => { window.__menuStub.clear() })
 await page.locator('.gp-commit-row').first().click({ button: 'right' })

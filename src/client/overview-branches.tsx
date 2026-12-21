@@ -3,13 +3,14 @@
  * compact bottom sheet. Split out of OverviewTab so the tree rendering and the
  * sheet's overlay contract sit in one place.
  */
-import { createElement as h, useRef } from 'react'
+import { createElement as h, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import type { JSX, KeyboardEvent as ReactKeyboardEvent } from 'react'
 import type { GitBranch } from './types.js'
 import type { GitKey } from './locales.js'
-import { BranchCurrentIcon, BranchIcon, BranchPrimaryIcon, BranchSyncIcon, ChevronIcon, CloseIcon, FolderIcon, TagIcon } from './icons.js'
-import type { BranchTreeNode } from './branch-tree.js'
+import { BranchCurrentIcon, BranchIcon, BranchPrimaryIcon, BranchSyncIcon, ChevronIcon, CloseIcon, FolderIcon, SearchIcon, TagIcon } from './icons.js'
+import { filterBranchSection, type BranchTreeNode } from './branch-tree.js'
+import { REPO_SEARCH_MAX_QUERY, repoSearchHighlight, repoSearchTokens } from './repo-search.js'
 import { OVERLAY_ATTR, useDialogFocus } from './dialog-focus.js'
 import { useRowSlider } from './row-slider.js'
 import type { BranchOption } from './branch-options.js'
@@ -23,6 +24,8 @@ export const BRANCH_BASE = 22
 export const BRANCH_INDENT = 24
 
 export interface BranchCbs {
+  readonly headTarget: string | null
+  readonly detached: boolean
   onFilter: (ref: string | null) => void
   /** Switch targets by row key; a row without one (current branch, tags) has no switch button. */
   switchOptions: ReadonlyMap<string, BranchOption>
@@ -47,6 +50,7 @@ export interface BranchCbs {
 
 /** Folded trees for the three ref sections, built once per snapshot. */
 export interface BranchTrees {
+  readonly scope: string
   readonly local: readonly BranchTreeNode[]
   /** Every local branch name, flat: the Git Flow menu reads it on each render. */
   readonly localNames: readonly string[]
@@ -73,15 +77,73 @@ export interface BranchScrollProps {
  * icon colour), so the two never compete for the same cue. Folding a section
  * moves the rows below it, so the fold set is part of what the fill is
  * measured from. */
-export function BranchScroll({ tree, treeError, activeRef, closed, cbs, trees }: BranchScrollProps): JSX.Element {
-  const slider = useRowSlider({ activeSelector: '.gp-branch-row--active', deps: [activeRef, tree, trees, closed] })
+export function BranchScroll(props: BranchScrollProps): JSX.Element {
+  // 每个会话、仓库独立初始化，搜索不参与提交历史查询。
+  return h(BranchBrowser, { ...props, key: props.trees.scope })
+}
+
+function BranchBrowser(props: BranchScrollProps): JSX.Element {
+  const { tree, activeRef, closed, cbs, trees } = props
+  const input = useRef<HTMLInputElement | null>(null)
+  const [query, setQuery] = useState('')
+  const [folded, setFolded] = useState<ReadonlySet<string>>(new Set())
+  const tokens = useMemo(() => repoSearchTokens(query), [query])
+  const results = useMemo(() => tokens.length === 0 ? null : {
+    local: filterBranchSection(trees.local, tokens, trees.localPinned),
+    remote: filterBranchSection(trees.remote, tokens),
+    tags: filterBranchSection(trees.tags, tokens),
+  }, [trees, tokens])
+  const visibleClosed = results === null ? closed : folded
+  const slider = useRowSlider({ activeSelector: '.gp-branch-row--active', deps: [activeRef, tree, trees, visibleClosed, results] })
+  const change = (value: string): void => {
+    // 在长列表中搜索时，不能沿用旧结果的滚动偏移。
+    if (slider.ref.current !== null) slider.ref.current.scrollTop = 0
+    setQuery(value)
+    if (folded.size > 0) setFolded(new Set())
+  }
+  const clear = (): void => { change(''); input.current?.focus() }
+  const toggle = (key: string): void => {
+    if (results === null) { cbs.onToggle(key); return }
+    setFolded((previous) => {
+      const next = new Set(previous)
+      if (next.has(key)) next.delete(key)
+      else next.add(key)
+      return next
+    })
+  }
+  const placeholder = cbs.t('overview.branchSearch')
+  const search = h('div', { key: 'search', className: 'gp-branch-search' }, [
+    h(SearchIcon, { key: 'icon', size: 13 }),
+    h('input', {
+      key: 'input', ref: input, className: 'gp-branch-search__input', type: 'search', value: query,
+      placeholder, 'aria-label': placeholder, maxLength: REPO_SEARCH_MAX_QUERY, spellCheck: false, autoComplete: 'off',
+      onChange: (event: { target: { value: string } }) => change(event.target.value),
+      onKeyDown: (event: ReactKeyboardEvent<HTMLInputElement>) => {
+        if (event.nativeEvent.isComposing) { event.stopPropagation(); return }
+        if (event.key === 'Escape' && query !== '') {
+          event.preventDefault()
+          event.stopPropagation()
+          clear()
+        } else if (event.key === 'ArrowDown') {
+          event.preventDefault()
+          slider.ref.current?.querySelector<HTMLElement>('.gp-branch-group .gp-branch-row:not(.gp-branch-row--dir)')?.focus()
+        }
+      },
+    }),
+    query === '' ? null : h('button', {
+      key: 'clear', type: 'button', className: 'gp-branch-search__clear', onClick: clear,
+      title: cbs.t('repos.searchClear'), 'aria-label': cbs.t('repos.searchClear'),
+    }, h(CloseIcon, { size: 12 })),
+  ])
   return h('div', { className: 'gp-col-left__scroll', ref: slider.ref },
     slider.slider,
-    renderBranchList(tree, treeError, activeRef, closed, cbs, trees),
+    renderBranchList({ ...props, closed: visibleClosed, cbs: { ...cbs, onToggle: toggle } }, search, tokens, results),
   )
 }
 
-function renderBranchList(tree: BranchTree | null, treeError: boolean, activeRef: string | null, closed: ReadonlySet<string>, cb: BranchCbs, trees: BranchTrees): JSX.Element {
+type BranchResults = Record<'local' | 'remote' | 'tags', ReturnType<typeof filterBranchSection>>
+
+function renderBranchList({ tree, treeError, activeRef, closed, cbs: cb, trees }: BranchScrollProps, search: JSX.Element, tokens: readonly string[], results: BranchResults | null): JSX.Element {
   if (treeError) {
     return h('div', { className: 'gp-empty' }, [
       h('span', { key: 'm' }, cb.t('overview.branchesError')),
@@ -89,6 +151,10 @@ function renderBranchList(tree: BranchTree | null, treeError: boolean, activeRef
     ])
   }
   if (tree === null) return h('div', { className: 'gp-empty' }, cb.t('common.loading'))
+  // 完整路径用于筛选，跨目录的命中分段显示在对应行上。
+  const terms = tokens.flatMap((token) => token.split('/')).filter(Boolean)
+  const highlight = (label: string) => terms.length === 0 ? label : repoSearchHighlight(label, terms).map((run, index) =>
+    run.hit ? h('mark', { key: index, className: 'gp-branch-search__hit' }, run.text) : run.text)
   /** One branch row. `label` is the last path segment; `title` keeps the full ref. */
   const branchRow = (b: GitBranch, label: string, depth: number, sectionKey: string, icon: JSX.Element): JSX.Element => {
     const ref = b.name
@@ -125,7 +191,7 @@ function renderBranchList(tree: BranchTree | null, treeError: boolean, activeRef
       },
     }, [
       h('span', { key: 'i', className: `gp-branch-row__ic${isCurrent ? ' gp-branch-row__ic--current' : isPrimary ? ' gp-branch-row__ic--primary' : ''}`, title: roleLabel || undefined, 'aria-label': roleLabel || undefined }, rowIcon),
-      h('span', { key: 'n', className: 'gp-tree-name' }, label),
+      h('span', { key: 'n', className: 'gp-tree-name' }, highlight(label)),
       (b.ahead || b.behind) ? h('span', { key: 't', className: 'gp-branch-row__track' }, [sync('ahead', b.ahead), sync('behind', b.behind)]) : null,
       // The checked-out branch: the icon already names the role for assistive
       // tech, so the chip is visual only.
@@ -149,7 +215,7 @@ function renderBranchList(tree: BranchTree | null, treeError: boolean, activeRef
       // Membership means "the user toggled this row away from its default":
       // sections and top-level dirs start open, deeper dirs start closed so a
       // remote with many `origin/feat/*` refs does not unfold the whole tree.
-      const defaultOpen = depth === 0
+      const defaultOpen = results !== null || depth === 0
       const open = closed.has(dirKey) ? !defaultOpen : defaultOpen
       rows.push(h('div', {
         key: dirKey,
@@ -166,7 +232,7 @@ function renderBranchList(tree: BranchTree | null, treeError: boolean, activeRef
       }, [
         h('span', { key: 'c', className: 'gp-branch-row__chev' }, h(ChevronIcon, { size: 11, open })),
         h('span', { key: 'i', className: 'gp-branch-row__ic gp-branch-row__ic--folder' }, h(FolderIcon, { size: 13 })),
-        h('span', { key: 'n', className: 'gp-tree-name' }, node.label),
+        h('span', { key: 'n', className: 'gp-tree-name' }, highlight(node.label)),
       ]))
       if (!open) continue
       // A branch whose name equals the dir path renders as its first child.
@@ -174,11 +240,13 @@ function renderBranchList(tree: BranchTree | null, treeError: boolean, activeRef
       walk(node.children, depth + 1, sectionKey, icon, rows)
     }
   }
-  const section = (key: string, labelKey: GitKey, count: number, icon: JSX.Element, nodes: readonly BranchTreeNode[], pinned: readonly GitBranch[] = []): JSX.Element => {
+  const section = (key: keyof BranchResults, labelKey: GitKey, count: number, icon: JSX.Element, nodes: readonly BranchTreeNode[], pinned: readonly GitBranch[] = []): JSX.Element | null => {
+    const matched = results?.[key]
+    if (matched?.count === 0) return null
     const rows: JSX.Element[] = []
     if (!closed.has(key)) {
-      for (const branch of pinned) rows.push(branchRow(branch, branch.name, 0, key, icon))
-      walk(nodes, 0, key, icon, rows)
+      for (const branch of matched?.pinned ?? pinned) rows.push(branchRow(branch, branch.name, 0, key, icon))
+      walk(matched?.nodes ?? nodes, 0, key, icon, rows)
     }
     return h('div', { key, className: 'gp-branch-group' }, [
       h('div', {
@@ -187,11 +255,12 @@ function renderBranchList(tree: BranchTree | null, treeError: boolean, activeRef
         onKeyDown: (e: KeyboardEvent) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); cb.onToggle(key) } },
       }, [
         h(ChevronIcon, { key: 'c', size: 11, open: !closed.has(key) }),
-        `${cb.t(labelKey)} (${count})`,
+        `${cb.t(labelKey)} (${matched?.count ?? count})`,
       ]),
       ...rows,
     ])
   }
+  const headLabel = cb.t(cb.headTarget === null ? 'overview.unbornHead' : cb.detached ? 'overview.detachedHead' : 'overview.currentHead')
   return h('div', {}, [
     // Two controls on one row: the filter clear (the row's old whole-row click)
     // and the Git Flow entry. The row itself is not a button any more — a
@@ -214,9 +283,23 @@ function renderBranchList(tree: BranchTree | null, treeError: boolean, activeRef
         })
         : null,
     ]),
+    search,
+    // 只读筛选项，不接入普通分支行的检出按钮和右键操作。
+    h('button', {
+      key: 'head-filter', type: 'button',
+      className: `gp-branch-row gp-branch-row--head-filter${activeRef === 'HEAD' ? ' gp-branch-row--active' : ''}`,
+      disabled: cb.headTarget === null, 'aria-pressed': activeRef === 'HEAD',
+      title: cb.headTarget === null ? headLabel : `${headLabel} · ${cb.headTarget}`,
+      onClick: () => cb.onFilter('HEAD'),
+    }, [
+      h('span', { key: 'i', className: 'gp-branch-row__ic', 'aria-hidden': true }, h(BranchIcon, { size: 13 })),
+      h('span', { key: 'n', className: 'gp-tree-name' }, headLabel),
+    ]),
     section('local', 'overview.local', tree.local.length, h(BranchIcon, { size: 13 }), trees.local, trees.localPinned),
     section('remote', 'overview.remote', tree.remote.length, h(BranchIcon, { size: 13 }), trees.remote),
     section('tags', 'overview.tags', tree.tags.length, h(TagIcon, { size: 13 }), trees.tags),
+    results !== null && results.local.count + results.remote.count + results.tags.count === 0
+      ? h('div', { key: 'empty', role: 'status', className: 'gp-branch-search__empty' }, cb.t('overview.branchSearchEmpty')) : null,
   ])
 }
 
@@ -262,7 +345,7 @@ function BranchSheet({ tree, treeError, activeRef, closed, cb, trees, lead }: {
     ]),
     h('div', { key: 'body', className: 'gp-sheet__body' }, [
       lead,
-      h('div', { key: 'branches' }, renderBranchList(tree, treeError, activeRef, closed, cb, trees)),
+      h(BranchScroll, { key: 'branches', tree, treeError, activeRef, closed, cbs: cb, trees }),
     ]),
   ]))
   return createPortal(sheet, document.body, 'branch-filter-sheet')

@@ -62,7 +62,7 @@ test('hideComposer is declared volatile with an off default', () => {
 //     unbindable;
 //   - `signal` must be the final parameter wherever it is accepted.
 // Running against `lib/host` also pins the "host output is never minified" rule:
-// minification renames parameters and would take down all seven endpoints.
+// minification renames parameters and would take down all endpoints.
 test('host endpoints keep the typert SRC wire contract', () => {
   const EXPECTED = {
     snapshot: ['request', 'signal'],
@@ -72,6 +72,7 @@ test('host endpoints keep the typert SRC wire contract', () => {
     version: ['request'],
     openFile: ['request'],
     writeFile: ['request'],
+    repoPick: ['request'],
   }
   // The shared constant is the type the client's invoke() accepts, so the two
   // halves cannot list different endpoints.

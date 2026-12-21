@@ -4,6 +4,7 @@
  * modules import from one place without reaching across into host code.
  */
 export type {
+  GitRepoPickRequest, GitRepoPickResult,
   GitSnapshot, GitSnapshotResult, GitSnapshotRequest, GitFailure, GitCommit, GraphCommit, GitGraphNode, GitRef,
   GitChange, GitChangeStatus, GitAction, GitActionRequest, GitActionResult, GitErrorCode, FlowKind, FlowStrategy,
   GitQuery, GitQueryRequest, GitQueryResponse, GitQueryResult, GitBranch, GitFileStat, WorktreeStats, StashEntry,

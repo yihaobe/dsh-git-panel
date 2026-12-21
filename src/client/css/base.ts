@@ -24,7 +24,7 @@ export const CSS = `
 .gp-rowslider{position:absolute;left:0;right:0;top:0;border-radius:0 6px 6px 0;background:var(--gp-select-bg);box-shadow:var(--gp-select-bar);pointer-events:none}
 .gp-rowslider--settled{transition:transform .22s cubic-bezier(.2,.7,.3,1),height .22s cubic-bezier(.2,.7,.3,1)}
 .gp-rowslider--off{opacity:0}
-.gp-tabbar{display:flex;align-items:center;gap:4px;padding:6px 10px;border-bottom:1px solid var(--dsw-alias-border-l2);flex:none;flex-wrap:nowrap;min-width:0}
+.gp-tabbar{display:flex;align-items:center;gap:8px;padding:5px 10px;border-bottom:1px solid var(--dsw-alias-border-l2);flex:none;flex-wrap:nowrap;min-width:0}
 /* The shell floats the input composer over the view's bottom (composer-overlay
  * mode). Reserve that height as bottom padding so the panel's own bottom rows
  * (commit box / commit comment) stay above it instead of being covered. */
@@ -32,28 +32,13 @@ export const CSS = `
 /* The sidebar has no composer floating over it, so the reserved height would
    be dead space at the bottom of every view. */
 .gp-panel[data-gp-host="sidebar"] .gp-body{padding-bottom:0}
-/* version + update-check cluster, pushed to the tab bar's trailing edge */
-.gp-verbar{margin-left:auto;display:inline-flex;align-items:center;gap:8px}
-.gp-verbar__tag{font-size:11px;color:var(--dsw-alias-label-tertiary);font-family:var(--dsw-font-mono,ui-monospace,monospace)}
-.gp-verbar__btn{display:inline-flex;align-items:center;gap:5px;height:24px;padding:0 9px;border:1px solid var(--dsw-alias-border-l2);border-radius:999px;background:var(--dsw-alias-bg-layer-1);color:var(--dsw-alias-label-secondary);font:inherit;font-size:11px;cursor:pointer;white-space:nowrap}
-.gp-verbar__btn:hover{background:var(--dsw-alias-interactive-bg-hover)}
-.gp-verbar__btn:disabled{opacity:.6;cursor:default}
-.gp-verbar__status{font-size:11px;max-width:220px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.gp-verbar__status--ok{color:var(--dsw-alias-state-success-primary)}
-.gp-verbar__status--new{color:var(--dsw-alias-state-warn-primary,var(--dsw-alias-state-business-primary))}
-.gp-verbar__status--err{color:var(--dsw-alias-state-error-primary)}
-.gp-verbar__link{color:var(--dsw-alias-state-business-primary);font-size:11px;text-decoration:none;white-space:nowrap}
-.gp-verbar__link:hover{text-decoration:underline}
-.gp-verbar__gh{color:var(--dsw-alias-label-secondary);text-decoration:none}
-.gp-verbar__gh:hover{color:var(--dsw-alias-label-primary);background:var(--dsw-alias-interactive-bg-hover)}
-/* star link: hollow by default, fills to a gold star on hover */
-.gp-verbar__gh--starred:hover{color:var(--dsw-alias-state-warn-primary,#e3b341)}
-.gp-verbar__gh--starred:hover svg{fill:currentColor}
-/* The sub-tab switcher is the platform SegmentedTabs primitive (official track,
- * pill and sliding indicator). We only place the tab list in our flex bar and
- * supply the icon/label spans inside each tab's label. */
-.gp-tabbar__tabs{flex:0 1 auto;min-width:0}
-.gp-tab__icon{display:inline-flex;align-items:center;justify-content:center;width:15px;height:15px;flex:none}
+/* 导航与字号控件共用 28px 轨道；保留平台的焦点、键盘导航与滑块动画。 */
+.gp-panel .gp-tabbar__tabs{flex:0 1 auto;min-width:0;padding:2px;border-radius:7px}
+.gp-panel .gp-tabbar__tabs>[role="tab"]{height:24px;padding:0 9px;gap:4px;font-size:12px;line-height:1.25;border-radius:5px}
+/* 平台内联宽度按 4px 内边距计算；缩至 2px 后按三页或仅文件页重新对齐。 */
+.gp-panel .gp-tabbar__tabs>span[aria-hidden="true"]{inset:2px auto 2px 2px;width:calc((100% - 4px) / 3) !important;border-radius:5px}
+.gp-panel .gp-tabbar__tabs--single>span[aria-hidden="true"]{width:calc(100% - 4px) !important}
+.gp-tab__icon{display:inline-flex;align-items:center;justify-content:center;width:14px;height:14px;flex:none}
 /* The sidebar chip's leading glyph. The chip lays its own title slot out as a
    flex row with a gap, so the icon only has to refuse shrinking when the chip
    clips its title. */
@@ -65,21 +50,17 @@ export const CSS = `
  * holds each label at its bold width whatever the selection. */
 .gp-tab__label{display:inline-flex;flex-direction:column;align-items:center}
 .gp-tab__label::after{content:attr(data-label);height:0;overflow:hidden;visibility:hidden;font-weight:600;pointer-events:none;user-select:none}
-/* Trailing cluster (font stepper + version bar). display:contents makes it
- * transparent to the tab-bar flex in the wide layout — font sits after the
- * tabs, version bar floats right via its own margin-left:auto — identical to a
- * flat layout. The compact layout re-materializes it as a single trailing item. */
-.gp-tabbar__trailing{display:contents}
+.gp-tabbar__trailing{display:flex;flex:none;align-items:center;gap:8px;margin-left:auto}
+.gp-tabbar__trailing:empty{display:none}
 /* A repository switch dims the body; this badge names the reason so the stale
  * panes are not read as the new checkout's state. */
 .gp-tabbar__switching{display:inline-flex;align-items:center;gap:6px;flex:none;font-size:12px;line-height:1;color:var(--dsw-alias-label-secondary);white-space:nowrap}
-.gp-font{margin-left:4px;display:inline-flex;align-items:center;border:1px solid var(--dsw-alias-border-l2);border-radius:6px;overflow:hidden}
-.gp-font button{border:0;border-left:1px solid var(--dsw-alias-border-l2);background:var(--dsw-alias-bg-layer-1);color:var(--dsw-alias-label-secondary);font:inherit;font-size:11px;line-height:22px;width:24px;height:24px;padding:0;cursor:pointer}
-.gp-font button:first-child{border-left:0}
+.gp-font{display:inline-flex;align-items:center;padding:2px;border-radius:7px;background:var(--dsw-alias-bg-module-platform)}
+.gp-font button{border:0;border-radius:5px;background:transparent;color:var(--dsw-alias-label-secondary);font:inherit;font-size:12px;line-height:1;width:26px;height:24px;padding:0;cursor:pointer}
 .gp-font button:hover{background:var(--dsw-alias-interactive-bg-hover);color:var(--dsw-alias-label-primary)}
 /* The current step is stored as aria-pressed, so the selected cell needs no
  * parallel class: it keeps the filled background even while hovered. */
-.gp-font button[aria-pressed="true"]{background:var(--dsw-alias-bg-module-platform);color:var(--dsw-alias-label-primary);font-weight:600}
+.gp-font button[aria-pressed="true"]{background:var(--dsw-alias-bg-layer-3);box-shadow:inset 0 0 0 1px var(--dsw-alias-border-l2);color:var(--dsw-alias-label-primary);font-weight:600}
 .gp-font button:focus-visible{outline:2px solid var(--dsw-alias-state-business-primary);outline-offset:-2px}
 /* Full-height, centred message pane for an empty / idle / error body. The padding
  * sits inside that height (border-box): as content-box it added 48px on top of

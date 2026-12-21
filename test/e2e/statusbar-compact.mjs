@@ -405,7 +405,7 @@ const stacked = await sidebar.evaluate(async (initial) => {
   host.style.height = '860px'
   window.ReactDOM.createRoot(host).render(entry.component({ sessionId: 'sess-1', useTabInfo: () => ({ tab: { visible: true } }), t: (k) => k }))
   await new Promise((r) => setTimeout(r, 700))
-  ;[...document.querySelectorAll('.gp-panel [role="tab"]')].find((t) => (t.textContent || '').includes('总览'))?.click()
+  ;[...document.querySelectorAll('.gp-panel [role="tab"]')].find((t) => (t.textContent || '').includes('分支'))?.click()
   await new Promise((r) => setTimeout(r, 400))
   const bar = document.querySelector('.gp-col--left .gp-statusbar')
   const state = bar?.querySelector('.gp-statusbar__state')

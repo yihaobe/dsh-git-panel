@@ -45,12 +45,20 @@ async function boot({ host = 'conversation', width = 1400, height = 900, fontDel
       changes: [], refreshIntervalMs: 0, checkedAt: Date.now(), fontDelta,
       stats: { fileCount: 0, staged: 0, modified: 0, untracked: 0, insertions: 0, deletions: 0, lastChangeAt: null, headCommittedAt: null },
     }
-    const { connection } = window.createGitPanelMock(snap)
+    const { connection, fixture } = window.createGitPanelMock(snap)
     const call = connection.rpc.call
     const requests = []
     const success = (value) => ({ ok: true, value: { ok: true, value } })
     connection.rpc.call = async (channel, endpoint, payload) => {
       const query = payload?.args?.request?.query
+      if (automatic && query?.kind === 'branches') {
+        fixture.branchQueries++
+        const refs = (...names) => names.map((name) => ({ name, shortHash: '1111111' }))
+        return success({ kind: 'branches', current: 'main', defaultBranch: 'main',
+          local: refs('main', 'release/1.14.0', 'release/1.15.0', 'local-test/release-1.14.0'),
+          remote: refs('origin/main', 'origin/feature/release/1.3.1', 'origin/fix/ld-release-handle', 'origin/fix/other', ...Array.from({ length: 60 }, (_, i) => `origin/fix/issue-${i}`)) })
+      }
+      if (automatic && query?.kind === 'tags') return success({ kind: 'tags', tags: [{ name: 'v1.14.0', shortHash: '1111111' }] })
       if (endpoint === 'dbGitPanel/query' && query?.kind === 'history') {
         const id = requests.length
         const hash = (id + 1).toString(16).padStart(40, '0')
@@ -112,7 +120,7 @@ async function boot({ host = 'conversation', width = 1400, height = 900, fontDel
     }
     new MutationObserver(record).observe(document.getElementById('panel'), { subtree: true, childList: true, attributes: true, characterData: true })
     window.historyPath = {
-      requests, registered, inspect,
+      requests, registered, inspect, fixture,
       release: (id, supported) => requests[id].release(supported),
       releaseEmpty: (id) => requests[id].release(true, true),
       startTrace: () => { trace = []; record() },
@@ -514,7 +522,93 @@ async function layouts() {
   }))))
 }
 
+async function headFilter() {
+  for (const layout of [{}, { host: 'sidebar', width: 720 }, { width: 400 }, { phone: true, width: 390 }]) {
+    const { page, errors } = await boot({ ...layout, automatic: true })
+    try {
+      await waitRequest(page, 0, { ref: '' })
+      const head = page.locator('.gp-branch-row--head-filter')
+      const compact = layout.width < 500
+      const toggle = page.locator('.gp-history .gp-toolbar [title="按分支筛选"]')
+      if (compact) await toggle.click()
+      assert.equal(await head.textContent(), 'HEAD（当前分支）')
+      const search = page.locator('.gp-branch-search__input')
+      const headers = page.locator('.gp-branch-group__head')
+      const initial = await headers.evaluateAll((nodes) => nodes.map((node) => node.getAttribute('aria-expanded')))
+      const initialHistory = await count(page)
+      const scans = await page.evaluate(() => window.historyPath.fixture.branchQueries)
+      if (layout.width === undefined) {
+        await search.fill('issue')
+        const scroll = page.locator('.gp-col-left__scroll')
+        assert.ok(await scroll.evaluate((node) => { node.scrollTop = node.scrollHeight; return node.scrollTop > 0 }))
+        await search.fill('origin')
+        assert.equal(await scroll.evaluate((node) => node.scrollTop), 0)
+      }
+      await search.fill('ReLeAsE')
+      assert.deepEqual(await headers.allTextContents(), ['本地 (3)', '远程 (2)'])
+      assert.equal(await page.locator('.gp-branch-row[title="origin/feature/release/1.3.1"]').count(), 1)
+      assert.equal(await page.locator('.gp-branch-row[title="origin/fix/other"]').count(), 0)
+      assert.equal(await page.locator('.gp-branch-row[title="release"] mark').textContent(), 'release')
+      assert.equal(await page.locator('.gp-branch-row[title="origin/fix/ld-release-handle"] mark').textContent(), 'release')
+      if (layout.width === undefined) {
+        await page.locator('.gp-col-left__scroll').screenshot({ path: fileURLToPath(new URL('branch-search.png', OUT)) })
+      }
+      await headers.first().click()
+      await search.fill('origin/feature release')
+      assert.deepEqual(await headers.allTextContents(), ['远程 (1)'])
+      await search.press('ArrowDown')
+      assert.equal(await page.evaluate(() => document.activeElement.title), 'origin/feature/release/1.3.1')
+      await search.fill('v1.14')
+      assert.deepEqual(await headers.allTextContents(), ['标签 (1)'])
+      await search.fill('no-matches')
+      assert.equal(await page.locator('.gp-branch-search__empty').textContent(), '没有匹配的分支或标签')
+      assert.equal(await head.isVisible(), true)
+      await search.press('Escape')
+      assert.equal(await search.inputValue(), '')
+      assert.deepEqual(await headers.evaluateAll((nodes) => nodes.map((node) => node.getAttribute('aria-expanded'))), initial)
+      assert.equal(await count(page), initialHistory)
+      assert.equal(await page.evaluate(() => window.historyPath.fixture.branchQueries), scans)
+      await search.fill('main')
+      await page.locator('.gp-branch-search__clear').click()
+      assert.equal(await search.inputValue(), '')
+      assert.match(await head.getAttribute('title'), /main$/)
+      assert.equal(await head.locator('.gp-branch-row__switch').count(), 0)
+      await head.click()
+      await published(page, await waitRequest(page, 0, { ref: 'HEAD' }))
+      if (compact) await toggle.click()
+      assert.equal(await head.getAttribute('aria-pressed'), 'true')
+      assert.equal(await page.locator('.gp-branch-row--active').count(), 1)
+      const before = await count(page)
+      await page.locator('.gp-branch-head__filter').click()
+      await published(page, await waitRequest(page, before, { ref: '' }))
+      if (layout.width === undefined) {
+        await head.press('Enter')
+        await published(page, await waitRequest(page, before, { ref: 'HEAD' }))
+        for (const [branch, hash, label] of [['feature', '2222222', '当前分支'], [null, '3333333', '游离状态'], ['main', null, '暂无提交']]) {
+          const start = await count(page)
+          await page.evaluate(({ branch, hash }) => {
+            const f = window.historyPath.fixture
+            f.snapshot = { ...f.snapshot, branch, head: hash, unborn: hash === null, checkedAt: Date.now() }
+          }, { branch, hash })
+          await page.locator('.gp-history .gp-toolbar .gp-icon-btn[aria-busy]').click()
+          const ref = hash === null ? '' : 'HEAD'
+          await published(page, await waitRequest(page, start, { ref }))
+          assert.equal(await head.textContent(), `HEAD（${label}）`)
+          assert.equal(await head.isDisabled(), hash === null)
+          assert.equal(await head.getAttribute('aria-pressed'), String(hash !== null))
+          if (hash !== null) assert.ok((await head.getAttribute('title')).endsWith(branch ?? hash))
+          assert.ok(await page.evaluate(({ start, ref }) => window.historyPath.requests.slice(start).every((r) => (r.query.ref ?? '') === ref), { start, ref }))
+        }
+      }
+      assert.deepEqual(errors, [])
+    } finally {
+      await page.close()
+    }
+  }
+}
+
 try {
+  await headFilter()
   await interactions()
   await oldHost()
   await layouts()

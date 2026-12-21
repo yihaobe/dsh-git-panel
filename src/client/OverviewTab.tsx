@@ -22,6 +22,7 @@ import { HistorySearch, type HistorySearchScope } from './HistorySearch.js'
 import { buildBranchTree, buildLocalBranchSection, pinPrimaryFirst, primaryBranchName, primaryRemoteRef } from './branch-tree.js'
 import { buildFileTree } from './file-tree.js'
 import { absoluteDateTime } from './time.js'
+import { CommitTimeContext } from './commit-time-context.js'
 import { useBranchTree, useCommitDetail, useHistory, type HistoryFilter } from './overview-hooks.js'
 import { useMenuActive } from './use-menu-active.js'
 import { TipSuppressedContext } from './tip-context.js'
@@ -193,7 +194,11 @@ export function OverviewTab({ remote, sessionId, visible = true, defaultDiffView
   // below compares the reply against the full checkout scope.
   const snapRef = useRef(snapshot)
   snapRef.current = snapshot
-  const [filter, setFilter] = useState<HistoryFilter>({ ref: null, search: '', author: '', since: '' })
+  const [requestedFilter, setFilter] = useState<HistoryFilter>({ ref: null, search: '', author: '', since: '' })
+  // 仓库切换时先屏蔽不存在的 HEAD，避免在清理筛选的 effect 前发出无效查询。
+  const headTarget = snapshot.unborn || !snapshot.head ? null : snapshot.branch ?? snapshot.head
+  const invalidHead = requestedFilter.ref === 'HEAD' && headTarget === null
+  const filter = invalidHead ? { ...requestedFilter, ref: null } : requestedFilter
   // The file-history chip rides the same filter object: exactPath excludes every
   // other filter on the wire, so setting it clears the rest (and vice versa —
   // any other filter write drops the chip; see writeFilter below). The request
@@ -416,6 +421,7 @@ export function OverviewTab({ remote, sessionId, visible = true, defaultDiffView
     const remotePrimary = primaryRemoteRef(remote, remoteName, defaultBranch)
     const localSection = buildLocalBranchSection(local, tree?.current ?? null, localPrimary)
     return {
+      scope: JSON.stringify([sessionId, snapshot.root]),
       local: localSection.nodes,
       localNames: local.map((branch) => branch.name),
       localPinned: localSection.pinned,
@@ -424,7 +430,7 @@ export function OverviewTab({ remote, sessionId, visible = true, defaultDiffView
       remote: buildBranchTree(pinPrimaryFirst(remote, remotePrimary)),
       tags: buildBranchTree(tree?.tags ?? []),
     }
-  }, [tree, remoteName])
+  }, [tree, remoteName, sessionId, snapshot.root])
   // Git Flow's long-lived branches and the names its dialogs offer as bases,
   // read from the same list the branch tree draws. These read every branch name,
   // so they are folded once per tree like `branchTrees`: a render that only
@@ -593,14 +599,16 @@ export function OverviewTab({ remote, sessionId, visible = true, defaultDiffView
   // over only when the new tree still has that branch; the selection goes with
   // it, since it was a row of the filtered page.
   useEffect(() => {
-    if (tree === null || filter.ref === null) return
-    const names = new Set([...tree.local, ...tree.remote].map((b) => b.name))
-    if (names.has(filter.ref)) return
+    // HEAD 是随检出变化的符号引用，不是本地或远程分支树中的普通行。
+    if (!invalidHead) {
+      if (tree === null || filter.ref === null || filter.ref === 'HEAD') return
+      if ([...tree.local, ...tree.remote].some((b) => b.name === filter.ref)) return
+    }
     setFilter((prev) => ({ ...prev, ref: null }))
     detail.clearSelection()
     // `detail.clearSelection` is stable for the life of the hook.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [tree, filter.ref])
+  }, [tree, filter.ref, invalidHead])
 
   // One debounce publishes the scope and text together, so the request never
   // combines a previous message filter with the new path filter.
@@ -642,7 +650,8 @@ export function OverviewTab({ remote, sessionId, visible = true, defaultDiffView
   // from its font, and a compact pane swap unmounts the list while the locale can
   // still change (a poll re-renders the panel). A ref would keep the stale width.
   const [listEl, setListEl] = useState<HTMLDivElement | null>(null)
-  const timeW = useTimeColumnWidth(t, listEl)
+  const commitTimeFormat = useContext(CommitTimeContext)
+  const timeW = useTimeColumnWidth(t, listEl, commitTimeFormat)
   // The five columns have a minimum width the history column does not always
   // meet; the set is chosen from the list's own width so the grid stays inside
   // the row. Overflowing is what put the date column past the row's right edge,
@@ -1486,7 +1495,7 @@ export function OverviewTab({ remote, sessionId, visible = true, defaultDiffView
             selected: selected?.hash === row.commit.hash,
             // snapshot.head is Git's unique abbreviation; history uses full hashes.
             current: !snapshot.unborn && snapshot.head !== null && snapshot.head !== '' && row.commit.hash.startsWith(snapshot.head),
-            gridTpl, laneCount, now, compact, stacked, rowH,
+            gridTpl, laneCount, now, commitTimeFormat, compact, stacked, rowH,
             showHash: columns.showHash, showAuthor: columns.showAuthor,
             // Keyed by hash, not closed over the row: a fresh closure per row would
             // defeat the memo and rebuild every row's graph on any hover.
@@ -1598,6 +1607,7 @@ export function OverviewTab({ remote, sessionId, visible = true, defaultDiffView
 
   if (stacked) {
     const branchList = h(BranchScroll, { key: 'scroll', tree, treeError, activeRef: filter.ref, closed: closedSections, cbs: {
+      headTarget, detached: snapshot.branch === null,
       onFilter: (ref) => setRef(ref),
       switchOptions,
       switchBusy,
@@ -1660,6 +1670,7 @@ export function OverviewTab({ remote, sessionId, visible = true, defaultDiffView
         children: [
           ...(reposBlock === null ? [] : [reposBlock]),
           h(BranchScroll, { key: 'scroll', tree, treeError, activeRef: filter.ref, closed: closedSections, cbs: {
+            headTarget, detached: snapshot.branch === null,
             onFilter: (ref) => { setRef(ref); setDrawerOpen(false) },
             switchOptions,
             switchBusy,
@@ -1692,6 +1703,7 @@ export function OverviewTab({ remote, sessionId, visible = true, defaultDiffView
       renderStatusBar(snapshot, statusCbs),
       ...drawerChildren,
       sheetOpen ? renderBranchSheet(tree, treeError, filter.ref, closedSections, {
+        headTarget, detached: snapshot.branch === null,
         onFilter: (ref) => { setRef(ref); setSheetOpen(false) },
         switchOptions,
         switchBusy,
@@ -1717,6 +1729,7 @@ export function OverviewTab({ remote, sessionId, visible = true, defaultDiffView
     h('div', { key: 'left', className: 'gp-col gp-col--left', style: { flex: `0 0 ${leftCol.width}px` } }, [
       reposBlock,
       h(BranchScroll, { key: 'scroll', tree, treeError, activeRef: filter.ref, closed: closedSections, cbs: {
+        headTarget, detached: snapshot.branch === null,
         onFilter: (ref) => setRef(ref),
         switchOptions,
         switchBusy,

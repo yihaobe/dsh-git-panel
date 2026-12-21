@@ -26,6 +26,33 @@ export interface BranchTreeDir {
 
 export type BranchTreeNode = BranchTreeLeaf | BranchTreeDir
 
+/** 只裁剪现有树，保留目录层级、原始顺序和分支对象；计数不包含目录。 */
+export function filterBranchSection(nodes: readonly BranchTreeNode[], tokens: readonly string[], pinned: readonly GitBranch[] = []): LocalBranchSection & { count: number } {
+  let count = 0
+  const matches = (branch: GitBranch): boolean => {
+    const name = branch.name.toLowerCase()
+    if (!tokens.every((term) => name.includes(term))) return false
+    count++
+    return true
+  }
+  const visit = (entries: readonly BranchTreeNode[]): BranchTreeNode[] => {
+    const kept: BranchTreeNode[] = []
+    for (const node of entries) {
+      if (node.kind === 'leaf') {
+        if (matches(node.branch)) kept.push(node)
+        continue
+      }
+      const self = node.self !== null && matches(node.self) ? node.self : null
+      const children = visit(node.children)
+      if (self !== null || children.length > 0) kept.push({ ...node, self, children })
+    }
+    return kept
+  }
+  const visiblePinned = pinned.filter(matches)
+  const visibleNodes = visit(nodes)
+  return { pinned: visiblePinned, nodes: visibleNodes, count }
+}
+
 /** Mutable dir used while folding; `label` is the display segment, `path` the
  * absolute one, until `collapse` rewrites the label of a merged chain. */
 interface BuilderDir {

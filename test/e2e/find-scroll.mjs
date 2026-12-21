@@ -151,7 +151,7 @@ function reader(scope, scrollSelector, rowSelector, rowAttr, mountLimit, xFracti
   }
 }
 
-const changesTab = panel.getByRole('tab', { name: '变更记录', exact: true })
+const changesTab = panel.getByRole('tab', { name: '变更历史', exact: true })
 const filesTab = panel.getByRole('tab', { name: '文件浏览', exact: true })
 await changesTab.click()
 await panel.locator('.gp-changes .gp-file-row .gp-tree-name[title="a.txt"]').click()

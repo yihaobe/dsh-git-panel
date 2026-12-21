@@ -1,8 +1,8 @@
 /**
  * dsh-git-panel host half: Cordis + typert Remote service.
  *
- * `GitPanelService` binds the `dbGitPanel` namespace and exposes seven @Remote
- * endpoints (snapshot / run / query / suggest / version / openFile / writeFile) that
+ * `GitPanelService` binds the `dbGitPanel` namespace and exposes @Remote
+ * endpoints (snapshot / run / query / suggest / version / openFile / writeFile / repoPick) that
  * delegate to the framework-neutral command layer. Host services (subprocess / sessions / sessionPersistence)
  * are adapted into a structural `SnapshotDeps` face.
  */
@@ -11,6 +11,8 @@ import type { Context } from '@deepseek-ai/cordis'
 import Schema from '@deepseek-ai/schemastery'
 import { createGitRunner, type SubprocessLike } from './git.js'
 import { createFsDeps } from './fs-deps.js'
+import { createRepoPicks } from './repo-picks.js'
+import type { GitRepoPickRequest, GitRepoPickResult } from './types.js'
 import { normalizeConfig, resolveBrowseRoot, snapshotForSession, DEFAULT_CONFIG, type GitPanelConfig, type SnapshotDeps, type WorktreeCertCacheEntry } from './core.js'
 import { canOpenWithSystem, openWithSystem } from './open-file.js'
 import { writeWorkspaceFile } from './write-file.js'
@@ -31,12 +33,12 @@ export type {
   GitQuery, GitQueryRequest, GitQueryResponse, GitQueryResult, GitBranch, GitFileStat, WorktreeStats, StashEntry,
   GitVersionRequest, GitVersionInfo, DiffViewMode, GraphStyle, DirEntry, ResetMode, GitPanelPlacement,
   GitSuggestRequest, GitSuggestResult, GitSuggestPromptView, GitSuggestPromptInstructions, GitSuggestPromptPreview, GitRemote, RemoteHostKind, SuggestLanguage, ResolvedLanguage,
-  GitOpenFileRequest, GitOpenFileResult, GitRepoEntry, GitRepoList,
+  GitOpenFileRequest, GitOpenFileResult, GitRepoEntry, GitRepoList, GitRepoPickRequest, GitRepoPickResult,
   GitWriteFileRequest, GitWriteFileResult, FileEditInfo, FileEditBlock,
   ModelCatalogGroup, ModelCatalogModel, ModelCatalogEffort, ModelCatalogFailure, RemoteMethod,
 } from './types.js'
 
-/** The seven wire endpoints, exported so the contract test can pin them. */
+/** The wire endpoints, exported so the contract test can pin them. */
 export { REMOTE_METHODS } from './types.js'
 
 /** Schema descriptions for the four appearances. Typed as a full record so a
@@ -110,8 +112,8 @@ export class GitPanelService extends TypertRemoteService {
 
   /**
    * Config schema surfaced on the plugin detail page. `markerStyle`, `hideComposer`,
-   * `defaultDiffView`, `changesView`, `graphStyle`, `detectCheckouts`, `repoLimit`,
-   * `followSessionCheckout`, `filesFollowRepo`,
+   * `defaultDiffView`, `changesView`, `graphStyle`, `commitTimeFormat`, `detectCheckouts`, `repoLimit`,
+   * `followSessionCheckout`, `rememberSessionRepo`, `filesFollowRepo`,
    * `collapseReposOnPick`, `allowFileEdit`, `compactPackages` and the suggest fields are `.volatile()`, so the settings host renders them as
    * live-editable controls; the operational limits stay profile-only and out
    * of the UI form.
@@ -148,17 +150,22 @@ export class GitPanelService extends TypertRemoteService {
     changesView: Schema.union([
       Schema.const('flat').description('平铺（一文件一行）'),
       Schema.const('tree').description('树形（按目录折叠，汇总每个目录的变更数）'),
-    ]).default('flat').volatile().description('变更记录列表视图（操作栏尾部的切换图标可随时切换，空间不足时自动隐藏）'),
+    ]).default('flat').volatile().description('变更历史列表视图（操作栏尾部的切换图标可随时切换，空间不足时自动隐藏）'),
     graphStyle: Schema.union([
       Schema.const('parallel').description('平行线（VSCode 风格，分支各占一列）'),
       Schema.const('compact').description('紧凑（git log 风格，共享祖先合并为一列）'),
     ]).default('parallel').volatile().description('提交历史图线条样式'),
+    commitTimeFormat: Schema.union([
+      Schema.const('relative').description('相对时间'),
+      Schema.const('absolute').description('绝对时间（本地时区，YYYY-MM-DD HH:mm）'),
+    ]).default('relative').volatile().description('提交时间格式'),
     fontDelta: Schema.union([
       Schema.const(-1).description('较小'),
       Schema.const(0).description('默认'),
       Schema.const(1).description('较大'),
     ]).default(0).volatile().description('面板字号'),
     detectCheckouts: Schema.boolean().default(true).volatile().description('探测 worktree 和子仓库（关闭后存储库列表只保留工作区主仓库；当前目录不是仓库时列表为空）'),
+    rememberSessionRepo: Schema.boolean().default(true).volatile().description('记住每个会话手动选择的仓库，重启后恢复。关闭时清除长期记录。'),
     followSessionCheckout: Schema.boolean().default(true).volatile().description('跟随会话进入 worktree：会话的工作目录移动到本仓库的另一个检出时，Git 面板自动切换过去（只跟随同一仓库的检出，不跟随无关仓库或工作区外的根）'),
     repoLimit: Schema.number().default(DEFAULT_CONFIG.repoLimit).volatile().description('存储库数量上限（10–100；.code-workspace 认证的外部根另算，数量越多列表渲染越慢）'),
     filesFollowRepo: Schema.boolean().default(false).volatile().description('文件浏览跟随 Git 仓库切换（关闭时文件浏览停在项目根目录）'),
@@ -192,12 +199,14 @@ export class GitPanelService extends TypertRemoteService {
   private readonly deps: SnapshotDeps
   private config: GitPanelConfig
   private readonly rawConfig: unknown
+  private readonly repoPicks: ReturnType<typeof createRepoPicks>
 
   constructor(ctx: Context, config: unknown) {
     super(ctx, SERVICE_KEY)
     this.rawConfig = config
     this.config = normalizeConfig(config)
     this.deps = this.buildDeps(ctx, this.config)
+    this.repoPicks = createRepoPicks(ctx, config, this.deps, () => this.liveConfig().codeWorkspace)
   }
 
   private buildDeps(ctx: Context, config: GitPanelConfig): SnapshotDeps {
@@ -256,6 +265,11 @@ export class GitPanelService extends TypertRemoteService {
       // activation or restart under a live plugin.
       getSessionModel: sessionModelReader(get),
     }
+  }
+
+  @Remote('repoPick')
+  async repoPick(request: GitRepoPickRequest): Promise<GitRepoPickResult> {
+    return this.repoPicks(request)
   }
 
   @Remote('snapshot')

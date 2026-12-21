@@ -37,6 +37,17 @@ test('every locale samples all four units with their widest counts', () => {
   }
 })
 
+test('绝对时间按固定的完整日期样本测量，独立于语言及相对时间上限', () => {
+  const labels = timeColumnLabels(() => assert.fail('绝对时间不依赖语言'), 'absolute')
+  for (const label of labels) assert.match(label, /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}$/)
+  const measure = (text) => text.includes('6') ? 101.4 : 90
+  assert.equal(fitTimeColumnWidth(labels, measure, 'absolute'), 106)
+  assert.equal(fitTimeColumnWidth(labels, () => 200, 'absolute'), 120)
+  assert.equal(fitTimeColumnWidth(labels, () => 0, 'absolute'), 120)
+  assert.equal(fitTimeColumnWidth([], measure, 'absolute'), 120)
+  assert.equal(fitTimeColumnWidth([], measure, 'relative'), TIME_COLUMN_MAX)
+})
+
 test('the widest label decides the track, rounded up', () => {
   const measure = (text) => text.length * 10
   assert.equal(fitTimeColumnWidth(['abcde', 'abcdefgh'], measure), 84, '80px label + 4px slack')

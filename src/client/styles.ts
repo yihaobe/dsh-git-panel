@@ -39,18 +39,19 @@ export const CSS_PARTS: ReadonlyArray<readonly [string, string]> = [
  */
 export const STYLESHEET = CSS_PARTS.map(([, part]) => part).join('')
 
-let injected = false
-
-/** Inject the plugin stylesheet once (idempotent, browser-only). */
+/** 热重载可能保留旧样式，也可能由宿主回收节点。每次挂载以当前文档为准。 */
 export function ensureStyles(): void {
-  if (injected || typeof document === 'undefined') return
+  if (typeof document === 'undefined') return
   const id = 'dsh-git-panel/client.css'
-  if (document.querySelector(`style[data-plugin-css="${id}"]`) !== null) { injected = true; return }
+  const existing = document.querySelector(`style[data-plugin-css="${id}"]`)
+  if (existing !== null) {
+    if (existing.textContent !== STYLESHEET) existing.textContent = STYLESHEET
+    return
+  }
   const tag = document.createElement('style')
   // data-plugin 必须等于 loader row id（安装的包名），平台侧样式回收按它定位。
   tag.dataset.plugin = '@xbzbing/dsh-git-panel'
   tag.dataset.pluginCss = id
   tag.textContent = STYLESHEET
   document.head.appendChild(tag)
-  injected = true
 }

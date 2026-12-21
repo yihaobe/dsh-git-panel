@@ -93,7 +93,7 @@ async function run(page, initial, { declares = true } = {}) {
         view: {
           namespaces: [{
             ns: 'dbGitPanel',
-            schema: { dict: declares ? { markerStyle: {}, placement: {}, hideComposer: {} } : { markerStyle: {}, placement: {} } },
+            schema: { dict: declares ? { markerStyle: {}, placement: {}, hideComposer: {}, commitTimeFormat: {} } : { markerStyle: {}, placement: {} } },
             value: { ...settings },
           }],
         },
@@ -139,6 +139,8 @@ async function run(page, initial, { declares = true } = {}) {
     const bodyPadding = (panel) => panel === null ? null : getComputedStyle(panel.querySelector('.gp-body')).paddingBottom
     const rowOf = (rootEl) => [...rootEl.querySelectorAll('.gp-cfg__row')]
       .find((candidate) => candidate.querySelector('.gp-cfg__text')?.textContent?.trim() === 'cfg.composerToggle')
+    const timeField = (rootEl) => [...rootEl.querySelectorAll('#gp-cfg-sec-view .gp-cfg__field')]
+      .find((field) => field.querySelector('.gp-cfg__title')?.textContent === 'cfg.commitTimeTitle')
 
     /**
      * Build the platform relationship the rule reads and the measurement it
@@ -180,6 +182,7 @@ async function run(page, initial, { declares = true } = {}) {
       cfgRoot.render(registered['plugins.bundle.config'].component({ view: 'settings' }))
       await wait()
       result.formRow = rowOf(cfgHost) !== undefined
+      result.timeField = timeField(cfgHost) !== undefined
       result.formWrites = writes.filter(([field]) => field === 'hideComposer').length
       cfgRoot.unmount()
       for (const offFn of cleanups.splice(0)) { try { offFn() } catch { /* ignore */ } }
@@ -281,6 +284,18 @@ async function run(page, initial, { declares = true } = {}) {
     result.markerAfterFormWrite = document.documentElement.hasAttribute('data-gp-hide-composer')
     result.seatAfterFormWrite = getComputedStyle(seat).display
     result.paddingAfterFormWrite = bodyPadding(panel)
+    // 提交时间格式与输入框开关共用设置镜像；旧配置没有显式值时应默认选中相对时间。
+    cfgHost.querySelector('[aria-controls="gp-cfg-sec-view"]').click()
+    await wait()
+    const selectedTime = () => timeField(cfgHost)?.querySelector('[aria-pressed="true"]')?.textContent
+    result.timeSelections = [selectedTime()]
+    for (const label of ['cfg.commitTimeAbsolute', 'cfg.commitTimeRelative']) {
+      const button = [...timeField(cfgHost).querySelectorAll('button')].find((item) => item.textContent === label)
+      button.click()
+      await wait()
+      result.timeSelections.push(selectedTime())
+    }
+    result.timeWrites = writes.filter(([field]) => field === 'commitTimeFormat').map(([, value]) => value)
     cfgRoot.unmount()
     // Put the preference back on so teardown has something to clear.
     await form.set('hideComposer', true)
@@ -352,6 +367,8 @@ try {
   assert.equal(on.markerAfterFormWrite, false, 'the form write reaches the document marker live')
   assert.notEqual(on.seatAfterFormWrite, 'none', 'the seat returns as soon as the form write lands')
   assert.equal(on.paddingAfterFormWrite, '152px', 'the reserve returns as soon as the form write lands')
+  assert.deepEqual(on.timeSelections, ['cfg.commitTimeRelative', 'cfg.commitTimeAbsolute', 'cfg.commitTimeRelative'])
+  assert.deepEqual(on.timeWrites, ['absolute', 'relative'])
   assert.equal(on.markerBeforeTeardown, true, 'the marker is on again before teardown')
   assert.notEqual(on.seatAfterUnmount, 'none', 'leaving the Git tab restores the composer')
   assert.equal(on.varAfterUnmount, '140px', 'the platform measures the restored seat again')
@@ -373,6 +390,7 @@ try {
   assert.deepEqual(old.errors, [], 'no browser runtime errors on a host without the field')
   assert.equal(old.markerAfterApply, false, 'an absent field leaves the composer alone')
   assert.equal(old.formRow, false, 'a host that predates #171 renders no switch')
+  assert.equal(old.timeField, false, 'a host without commitTimeFormat renders no time selector')
   assert.equal(old.formWrites, 0, 'and nothing tries to write the field')
 
   console.log('composer hide: PASS', JSON.stringify({

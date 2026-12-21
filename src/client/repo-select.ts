@@ -396,6 +396,8 @@ export function withRepo(remote: GitPanelRemote, repo: string): GitPanelRemote {
     run: (request, signal) => remote.run(tag(request), signal),
     query: (request, signal) => remote.query(tag(request), signal),
     suggest: (request, signal) => remote.suggest(tag(request), signal),
+    // 仓库偏好属于会话，不能用当前检出覆盖请求中的目标。
+    repoPick: (request, signal) => remote.repoPick(request, signal),
     // Version lookup is host-scoped, never repository-scoped.
     version: (request, signal) => remote.version(request, signal),
     openFile: (request, signal) => remote.openFile(tag(request), signal),

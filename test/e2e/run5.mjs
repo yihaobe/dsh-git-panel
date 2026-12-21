@@ -361,7 +361,7 @@ async function virtScenario() {
     `@@ -1,${LINES} +1,${LINES} @@`, ...body, '',
   ].join('\n')
 
-  // Clean tree: the panel opens on Git 总览, where the commit row lives.
+  // 工作区干净时，默认打开包含提交列表的分支管理页。
   const snap = { ...SNAP }
 
   const out = await page.evaluate(async ({ snap, big, lines }) => {

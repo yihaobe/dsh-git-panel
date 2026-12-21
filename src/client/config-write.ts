@@ -16,6 +16,7 @@ export type VolatileField =
   | 'defaultDiffView'
   | 'changesView'
   | 'graphStyle'
+  | 'commitTimeFormat'
   | 'fontDelta'
   | 'suggestEnabled'
   | 'suggestLanguage'
@@ -26,6 +27,7 @@ export type VolatileField =
   | 'suggestModel'
   | 'suggestReasoningEffort'
   | 'codeWorkspace'
+  | 'rememberSessionRepo'
 
 /**
  * Fields whose presence in a namespace's schema marks it as ours. Any one of

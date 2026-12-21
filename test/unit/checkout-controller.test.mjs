@@ -46,7 +46,9 @@ function setup(t, config = {}, { installStorage = true, signalReady = true } = {
     sampledRepo: () => sampled,
     setRepo(path) { repo = path; switches.push(path); return Promise.resolve() },
   }
+  const pickRequests = []
   const remote = {
+    async repoPick(request) { pickRequests.push(request); return { enabled: true } },
     query(request, signal) {
       assert.deepEqual(request, { sessionId, query: { kind: 'repo-list' } }, 'discovery is session-scoped, not tagged with the selected checkout')
       let resolve, reject
@@ -72,7 +74,7 @@ function setup(t, config = {}, { installStorage = true, signalReady = true } = {
     for (const listener of [...queryListeners]) listener()
   }
   return {
-    sessionId, checkout, git, requests, switches, storage,
+    sessionId, checkout, git, requests, switches, storage, pickRequests,
     observe: (owner, directory, active = true, discover = true) => checkout.observe(owner, active, directory, discover),
     pick: (path) => selectRepo(sessionId, path),
     get selected() { return selectedRepo(sessionId) },
@@ -381,6 +383,7 @@ test('a re-pick of the refused row after its repair is new intent', async (t) =>
   f.publish({ state: 'error', error: { code: 'invalid-repo' } }, SITE.path)
   await drain()
   assert.equal(f.selected, '', 'the refused pick is gone')
+  assert.deepEqual(f.pickRequests.at(-1), { sessionId: f.sessionId, repo: null, expectedRepo: SITE.path })
   // The default checkout samples cleanly again: the refusal no longer describes
   // the published view, so the next click is judged on its own revision.
   f.config({})

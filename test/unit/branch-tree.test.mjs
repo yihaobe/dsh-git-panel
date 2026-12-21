@@ -3,9 +3,32 @@
  */
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { buildBranchTree, buildLocalBranchSection, pinPrimaryFirst, primaryBranchName, primaryRemoteRef } from '../../lib/testkit.mjs'
+import { buildBranchTree, buildLocalBranchSection, filterBranchSection, pinPrimaryFirst, primaryBranchName, primaryRemoteRef } from '../../lib/testkit.mjs'
 
 const br = (name, extra = {}) => ({ name, shortHash: 'abc1234', ...extra })
+
+test('分支搜索按完整路径组合匹配，保留置顶项、目录层级和原始对象', () => {
+  const current = br('local-test/Release-1.14')
+  const release = br('release/1.14.0')
+  const section = buildLocalBranchSection([br('main'), current, release, br('release/1.15.0'), br('fix/1.14')], current.name, 'main')
+  const result = filterBranchSection(section.nodes, ['release', '1.14'], section.pinned)
+  assert.equal(result.count, 2)
+  assert.deepEqual(result.pinned, [current])
+  assert.deepEqual(result.nodes.map((node) => node.label), ['release'])
+  assert.equal(result.nodes[0].children.length, 1)
+  assert.equal(result.nodes[0].children[0].branch, release)
+  assert.equal(section.nodes[0].children.length, 2)
+  assert.equal(filterBranchSection(section.nodes, ['release/1.1']).count, 2)
+  assert.equal(filterBranchSection(section.nodes, ['.*']).count, 0)
+})
+
+test('同名目录下只保留实际命中的引用', () => {
+  const nodes = buildBranchTree([br('origin/feat'), br('origin/feat/release'), br('origin/main')])
+  const match = filterBranchSection(nodes, ['release'])
+  assert.equal(match.count, 1)
+  assert.equal(match.nodes[0].children[0].self, null)
+  assert.equal(filterBranchSection(nodes, ['feat']).count, 2)
+})
 
 test('folds a dir where its first member appeared, leaves stay at root', () => {
   const tree = buildBranchTree([br('main'), br('feat/a'), br('pr-38')])

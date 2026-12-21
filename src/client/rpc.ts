@@ -8,6 +8,7 @@
  * instead of throwing.
  */
 import type {
+  GitRepoPickRequest, GitRepoPickResult,
   GitActionRequest, GitActionResult, GitQueryRequest, GitQueryResponse, GitQueryResult,
   GitSnapshotRequest, GitSnapshotResult, GitSuggestRequest, GitSuggestResult,
   GitOpenFileRequest, GitOpenFileResult, GitVersionInfo, GitVersionRequest,
@@ -107,6 +108,7 @@ function unwrap<T>(result: unknown): T | { ok: false; error: { code: string; mes
 
 /** The bound Git panel remote face used by the client controller and views. */
 export interface GitPanelRemote {
+  repoPick(request: GitRepoPickRequest, signal?: AbortSignal): Promise<GitRepoPickResult | { ok: false; error: { code: string; message?: string } }>
   snapshot(request: GitSnapshotRequest, signal?: AbortSignal): Promise<GitSnapshotResult>
   run(request: GitActionRequest, signal?: AbortSignal): Promise<GitActionResult>
   query(request: GitQueryRequest, signal?: AbortSignal): Promise<GitQueryResponse>
@@ -164,6 +166,7 @@ export function gitPanelRemoteOf(ctx: ClientCtx): GitPanelRemote {
     }
   }
   const remote: GitPanelRemote = {
+    repoPick: (request, signal) => invoke<GitRepoPickResult>('repoPick', request, signal),
     snapshot: (request, signal) => invoke<GitSnapshotResult>('snapshot', request, signal) as Promise<GitSnapshotResult>,
     run: (request, signal) => invoke<GitActionResult>('run', request, signal) as Promise<GitActionResult>,
     query: (request, signal) => invoke<GitQueryResponse>('query', request, signal) as Promise<GitQueryResponse>,

@@ -15,7 +15,7 @@ import { ChevronIcon } from './icons.js'
 import { CommitGraph } from './CommitGraph.js'
 import type { GraphRow } from './git-graph.js'
 import type { buildFileTree } from './file-tree.js'
-import { absoluteDateTime, absoluteTime, timeAgo } from './time.js'
+import { absoluteDateTime, formatCommitTime, type CommitTimeFormat } from './time.js'
 import { statusChar, statusClass } from './status.js'
 import { clipPreviewBody, fitPreview } from './preview-fit.js'
 
@@ -217,6 +217,7 @@ export interface RowProps {
   showAuthor: boolean
   laneCount: number
   now: number
+  commitTimeFormat: CommitTimeFormat
   compact: boolean
   /** Two-line rows without compact's touch padding; hover stays decorative (no
    * message card — the stacked layout shows the detail below the list). */
@@ -234,6 +235,8 @@ export interface RowProps {
 
 export const CommitRow = memo(function CommitRow({ row, ...cb }: RowProps): JSX.Element {
   const c = row.commit
+  const date = h('span', { key: 'd', className: 'gp-commit-date', title: absoluteDateTime(c.dateIso) },
+    formatCommitTime(c.dateIso, cb.now, cb.t, cb.commitTimeFormat))
   const refChips = c.refs.map((r) => h('span', {
     key: r.name,
     className: `gp-ref-chip${r.head ? ' gp-ref-chip--head' : ''}${r.kind === 'remote' ? ' gp-ref-chip--remote' : ''}${r.kind === 'tag' ? ' gp-ref-chip--tag' : ''}`,
@@ -257,7 +260,7 @@ export const CommitRow = memo(function CommitRow({ row, ...cb }: RowProps): JSX.
         h('div', { key: 'm', className: 'gp-commit-sub' }, [
           h('span', { key: 'h', className: 'gp-commit-hash' }, c.shortHash),
           h('span', { key: 'a', className: 'gp-commit-author' }, c.author),
-          h('span', { key: 'd', className: 'gp-commit-date', title: absoluteTime(c.dateIso) }, timeAgo(c.dateIso, cb.now, cb.t)),
+          date,
         ]),
       ]),
     ])
@@ -297,7 +300,7 @@ export const CommitRow = memo(function CommitRow({ row, ...cb }: RowProps): JSX.
     h('div', { key: 's', className: 'gp-commit-subject' }, [...refChips, c.subject]),
     cb.showHash ? h('div', { key: 'h', className: 'gp-commit-hash' }, c.shortHash) : null,
     cb.showAuthor ? h('div', { key: 'a', className: 'gp-commit-author' }, c.author) : null,
-    h('div', { key: 'd', className: 'gp-commit-date', title: absoluteTime(c.dateIso) }, timeAgo(c.dateIso, cb.now, cb.t)),
+    date,
   ])
   // The wrapper keeps the row's grid height; the card itself is portalled.
   return h('div', { key: c.hash, className: 'gp-commit-preview' }, anchor)
