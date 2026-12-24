@@ -53,6 +53,9 @@ export const CSS = `
 /* Browse-root dropdown (follow mode): anchored under the status bar, own
  * scroll when the column is short; z-index keeps it over the tree rows. */
 .gp-files__rootmenu{position:absolute;top:calc(100% + 2px);left:6px;right:5px;z-index:40;display:flex;flex-direction:column;gap:1px;max-height:min(260px,70vh);overflow-y:auto;overscroll-behavior:contain;padding:4px;border:1px solid var(--dsw-alias-border-l2);border-radius:8px;background:var(--dsw-alias-bg-layer-2);box-shadow:0 8px 24px rgba(0,0,0,.18)}
+.gp-files__rootmenu .gp-files__root-search{margin:0 0 3px}
+.gp-files__root-options{min-height:0;overflow-y:auto;overscroll-behavior:contain;display:flex;flex-direction:column;gap:1px}
+.gp-files__root-options>.gp-files__rootmenu__item{flex:none}
 .gp-files__rootmenu__item{box-sizing:border-box;display:flex;align-items:center;gap:8px;width:100%;min-width:0;padding:5px 8px;border:0;border-radius:6px;background:transparent;color:var(--dsw-alias-label-primary);font:inherit;font-size:12px;text-align:left;cursor:pointer}
 .gp-files__rootmenu__item:hover:not(.gp-files__rootmenu__item--active){background:var(--dsw-alias-interactive-bg-hover)}
 .gp-files__rootmenu__item:focus-visible{outline:2px solid var(--dsw-alias-state-business-primary);outline-offset:-2px}
