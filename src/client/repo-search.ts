@@ -18,7 +18,7 @@
  * Kept pure so the term rules, the highlight ranges and the path-fragment
  * fallback are unit-tested rather than living in render code.
  */
-import type { RepoChoice } from './repo-list.js'
+import type { FilesRootRow, RepoChoice } from './repo-list.js'
 import { repoDetail, repoLabel } from './repo-list.js'
 
 /** One run of a rendered line: `hit` marks the part a query term covered. */
@@ -63,6 +63,16 @@ export function repoSearchMatch(choice: RepoChoice, tokens: readonly string[]): 
 export function filterRepoChoices(choices: readonly RepoChoice[], tokens: readonly string[]): readonly RepoChoice[] {
   if (tokens.length === 0) return choices
   return choices.filter((choice) => repoSearchMatch(choice, tokens))
+}
+
+/** 项目根是固定入口；只过滤已列出的检出，保留禁用状态和原始选择器。 */
+export function filterFilesRoots(rows: readonly FilesRootRow[], tokens: readonly string[]): readonly FilesRootRow[] {
+  if (tokens.length === 0) return rows
+  return rows.filter((row) => {
+    if (row.kind === 'project') return true
+    const text = `${row.name}\n${row.path}\n${row.root}\n${row.selector}`.toLowerCase()
+    return tokens.every((term) => text.includes(term))
+  })
 }
 
 /**
@@ -116,10 +126,11 @@ function splitsPair(text: string, i: number): boolean {
  * root alone (the path line only states the relative selector), and a row
  * that matched must show where from.
  */
-export function repoSearchDetail(choice: RepoChoice, tokens: readonly string[]): string {
-  const detail = repoDetail(choice)
+export function repoSearchDetail(choice: RepoChoice | FilesRootRow, tokens: readonly string[]): string {
+  const detail = 'selector' in choice ? choice.path : repoDetail(choice)
   if (tokens.length === 0) return detail
-  const visible = `${repoLabel(choice)}\n${detail}`.toLowerCase()
+  const label = 'selector' in choice ? choice.name : repoLabel(choice)
+  const visible = `${label}\n${detail}`.toLowerCase()
   const hidden = tokens.filter((token) => !visible.includes(token))
   if (hidden.length === 0) return detail
   const root = choice.root

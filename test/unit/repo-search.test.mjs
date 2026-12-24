@@ -12,7 +12,21 @@
  */
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { repoChoices, repoChoicesWithBranch, repoSearchTokens, repoSearchMatch, filterRepoChoices, repoSearchHighlight, repoSearchDetail } from '../../lib/testkit.mjs'
+import { repoChoices, repoChoicesWithBranch, repoSearchTokens, repoSearchMatch, filterRepoChoices, filterFilesRoots, repoSearchHighlight, repoSearchDetail } from '../../lib/testkit.mjs'
+
+test('文件项目搜索保留项目根、禁用状态和原始顺序，匹配名称、路径与工作树', () => {
+  const project = { kind: 'project', selector: '', root: '/w' }
+  const chat = { kind: 'repo', selector: 'code/backend/bos-chatserver', name: 'bos-chatserver', path: 'code/backend/bos-chatserver', root: '/w/code/backend/bos-chatserver' }
+  const checkout = { kind: 'repo', selector: 'external/worktree', name: 'feature/chat', path: 'backend', root: '/tmp/chat-1', disabled: 'stale' }
+  const list = [project, chat, checkout]
+  const find = (q) => filterFilesRoots(list, repoSearchTokens(q))
+  assert.equal(find('  '), list)
+  assert.deepEqual(find('BACKEND chat'), list)
+  assert.deepEqual(find('code/back CHAT'), [project, chat])
+  assert.deepEqual(find('feature/CHAT /tmp'), [project, checkout])
+  assert.deepEqual(find('external/worktree'), [project, checkout])
+  assert.deepEqual(find('.*'), [project])
+})
 
 /** A scan entry; only the fields the search reads. */
 function entry(path, name, kind) {

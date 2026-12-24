@@ -80,7 +80,7 @@ export { normalizeHeadingText, tocIndent, tocEntries, activeTocIndex, tocScrollT
 export { isRelativeAssetReference, resolveAssetPath, packAssets, encodeText, assetDataUrl, createStaticHtmlDocument, looksScriptRendered, packHtmlDocument, hasAssetReferences, withReadyPing, HTML_READY_MESSAGE, STATIC_CSP, MAX_ASSET_BYTES, MAX_TOTAL_BYTES, MAX_ASSETS, HTML_PACK_MAX_BYTES, inlineScriptBytes, isHeavyScriptDocument, HTML_HEAVY_SCRIPT_BYTES } from './html-pack.js'
 export { selectedRepo, selectRepo, followRepo, hasRepoPick, clearRepoPick, repoPickRevision, subscribeRepoSelection, filesRootSelector, filesRootPick, pickFilesRoot, resumeFilesRootFollow, resetFilesRootPicks, syncFilesFollowConfig, knownFilesFollowConfig, pinnedFilesRoot, clearFilesRootPin, filesRootVersion, withRepo } from './repo-select.js'
 export { autoPickRepo, repoListIncomplete, repoProbeFailed, repoChoices, repoChoicesWithBranch, repoRowName, repoLabel, repoDetail, repoBranchChip, repoGroups, repoDisabledKey, repoRowTip, filesRootRows, gitRepoForFilesRoot, listVerdict, sampleVerdict } from './repo-list.js'
-export { repoSearchTokens, repoSearchMatch, filterRepoChoices, repoSearchHighlight, repoSearchDetail } from './repo-search.js'
+export { repoSearchTokens, repoSearchMatch, filterRepoChoices, filterFilesRoots, repoSearchHighlight, repoSearchDetail } from './repo-search.js'
 export { checkoutForDirectory, atCheckoutRoot, planFollow } from './follow-checkout.js'
 export { PICKS_KEY, PICKS_MAX, PICKS_VERSION, parsePicks, serializePicks } from './pick-store.js'
 export type { RepoChoice, RepoGroup, RepoGroupKey, FilesRootRow, FilesRootMenu } from './repo-list.js'

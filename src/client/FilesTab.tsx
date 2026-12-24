@@ -6,12 +6,13 @@
  * binaries show a placeholder. Left column width is drag-resizable.
  */
 import { createElement as h, useCallback, useEffect, useId, useMemo, useRef, useState } from 'react'
-import type { JSX, RefObject } from 'react'
+import type { JSX, KeyboardEvent as ReactKeyboardEvent, RefObject } from 'react'
 import type { GitPanelRemote } from './rpc.js'
 import { queryAs } from './rpc.js'
 import type { DirEntry, FileLineChange, GitSnapshot } from './types.js'
 import type { GitKey } from './locales.js'
-import { ArrowLeftIcon, CheckIcon, ChevronIcon, CloseIcon, CopyIcon, FolderIcon, FullscreenIcon, InfoIcon, RefreshIcon, RepoIcon, ScreenIcon, SyncIcon, WrapIcon } from './icons.js'
+import { ArrowLeftIcon, CheckIcon, ChevronIcon, CloseIcon, CopyIcon, FolderIcon, FullscreenIcon, InfoIcon, RefreshIcon, RepoIcon, ScreenIcon, SearchIcon, SyncIcon, WrapIcon } from './icons.js'
+import { filterFilesRoots, REPO_SEARCH_MAX_QUERY, repoSearchDetail, repoSearchHighlight, repoSearchTokens } from './repo-search.js'
 import { useResizableColumn, useStackedSplit } from './resizable.js'
 import { MarkdownText, SegmentedControl } from '@deepseek-ai/dsh-client-ui-primitives'
 import { FilePropsModal, type FilePropsInput } from './FilePropsModal.js'
@@ -727,16 +728,34 @@ export function FilesTab({ remote, editBaseRemote, sessionId, compact, visible, 
   // config default decides nothing here — the list is the session's override.
   const [rootMenuOpen, setRootMenuOpen] = useState(false)
   const rootMenuRef = useRef<HTMLDivElement | null>(null)
+  const rootTrigger = useRef<HTMLButtonElement | null>(null)
+  const rootInput = useRef<HTMLInputElement | null>(null)
+  const rootList = useRef<HTMLDivElement | null>(null)
+  const rootListId = useId()
+  const [rootQuery, setRootQuery] = useState('')
+  const rootTerms = useMemo(() => repoSearchTokens(rootQuery), [rootQuery])
+  const matches = useMemo(() => filterFilesRoots(rootMenu?.rows ?? [], rootTerms), [rootMenu?.rows, rootTerms])
+  const highlightRoot = (text: string) => rootTerms.length === 0 ? text : repoSearchHighlight(text, rootTerms).map((part, i) =>
+    part.hit ? h('mark', { key: i, className: 'gp-repolist__hit' }, part.text) : part.text)
+  const changeRootQuery = (value: string): void => {
+    setRootQuery(value)
+    if (rootList.current !== null) rootList.current.scrollTop = 0
+  }
+  const clearRootQuery = (): void => { changeRootQuery(''); rootInput.current?.focus() }
   // The list does not need a resolved root: it is how the session gets one.
   const menuable = rootMenu !== undefined && rootMenu !== null
-  useEffect(() => { if (!menuable) setRootMenuOpen(false) }, [menuable])
+  useEffect(() => { if (!menuable || !visible) setRootMenuOpen(false) }, [menuable, visible])
   useEffect(() => {
     if (!rootMenuOpen) return
     const onPointerDown = (event: PointerEvent): void => {
       const el = rootMenuRef.current
-      if (el !== null && !el.contains(event.target as Node)) setRootMenuOpen(false)
+      if (el !== null && !el.contains(event.target as Node) && !rootTrigger.current?.contains(event.target as Node)) setRootMenuOpen(false)
     }
-    const onKeyDown = (event: KeyboardEvent): void => { if (event.key === 'Escape') setRootMenuOpen(false) }
+    const onKeyDown = (event: KeyboardEvent): void => {
+      if (event.key !== 'Escape' || event.isComposing) return
+      setRootMenuOpen(false)
+      rootTrigger.current?.focus()
+    }
     window.addEventListener('pointerdown', onPointerDown, true)
     window.addEventListener('keydown', onKeyDown)
     return () => {
@@ -747,7 +766,31 @@ export function FilesTab({ remote, editBaseRemote, sessionId, compact, visible, 
 
   const rootMenuNode = !menuable || !rootMenuOpen || rootMenu === null || rootMenu === undefined
     ? null
-    : h('div', { key: 'rootmenu', ref: rootMenuRef, className: 'gp-files__rootmenu', role: 'listbox', 'aria-label': t('files.rootMenuLabel') }, [
+    : h('div', { key: 'rootmenu', ref: rootMenuRef, className: 'gp-files__rootmenu', 'data-gp-overlay': '',
+      onKeyDown: (event: ReactKeyboardEvent<HTMLDivElement>) => {
+        if (event.nativeEvent.isComposing) { event.stopPropagation(); return }
+        if (event.key === 'Escape' && rootQuery !== '') {
+          event.preventDefault()
+          event.stopPropagation()
+          clearRootQuery()
+        } else if (event.key === 'ArrowDown' && event.target === rootInput.current) {
+          event.preventDefault()
+          rootList.current?.querySelector<HTMLButtonElement>('[data-root-repo]:not([aria-disabled="true"])')?.focus()
+        }
+      },
+    }, [
+      h('div', { key: 'search', className: 'gp-repolist__search gp-files__root-search' }, [
+        h(SearchIcon, { key: 'icon', size: 13 }),
+        h('input', {
+          key: 'input', ref: rootInput, type: 'search', className: 'gp-repolist__search-input', autoFocus: true,
+          'aria-controls': rootListId, 'aria-label': t('repos.searchPlaceholder'), placeholder: t('repos.searchPlaceholder'),
+          autoComplete: 'off', spellCheck: false, maxLength: REPO_SEARCH_MAX_QUERY, value: rootQuery,
+          onChange: (event: { target: { value: string } }) => changeRootQuery(event.target.value),
+        }),
+        rootQuery === '' ? null : h('button', { key: 'clear', type: 'button', className: 'gp-repolist__search-clear',
+          onClick: clearRootQuery, title: t('repos.searchClear'), 'aria-label': t('repos.searchClear') }, h(CloseIcon, { size: 12 })),
+      ]),
+      h('div', { key: 'list', id: rootListId, ref: rootList, className: 'gp-files__root-options', role: 'listbox', 'aria-label': t('files.rootMenuLabel') }, [
       h('button', {
         key: 'follow', type: 'button', role: 'option', 'aria-selected': rootMenu.followActive,
         className: `gp-files__rootmenu__item${rootMenu.followActive ? ' gp-files__rootmenu__item--active' : ''}`,
@@ -756,7 +799,8 @@ export function FilesTab({ remote, editBaseRemote, sessionId, compact, visible, 
         h('span', { key: 'i', className: 'gp-files__rootmenu__icon' }, h(SyncIcon, { size: 13 })),
         h('span', { key: 'n', className: 'gp-files__rootmenu__name' }, t('files.rootFollowGit')),
       ]),
-      ...rootMenu.rows.map((row) => h('button', {
+      ...matches.map((row) => h('button', {
+        'data-root-repo': row.kind === 'repo' ? '' : undefined,
         key: row.selector === '' ? 'project' : `repo:${row.selector}`,
         type: 'button', role: 'option', 'aria-selected': row.active,
         ...(row.disabled !== undefined ? { 'aria-disabled': true as const } : {}),
@@ -769,13 +813,16 @@ export function FilesTab({ remote, editBaseRemote, sessionId, compact, visible, 
       }, [
         h('span', { key: 'i', className: 'gp-files__rootmenu__icon' }, row.kind === 'project' ? h(FolderIcon, { size: 13 }) : h(RepoIcon, { size: 13 })),
         h('span', { key: 't', className: 'gp-files__rootmenu__text' }, [
-          h('span', { key: 'n', className: 'gp-files__rootmenu__name' }, row.kind === 'project' ? t('files.rootProject') : row.name),
+          h('span', { key: 'n', className: 'gp-files__rootmenu__name' }, row.kind === 'project' ? t('files.rootProject') : highlightRoot(row.name)),
           h('span', {
             key: 'p',
             className: row.kind === 'project' ? 'gp-files__rootmenu__path gp-files__rootmenu__path--abs' : 'gp-files__rootmenu__path',
-          }, row.kind === 'project' ? rtlPathText(row.root) : row.path),
+          }, row.kind === 'project' ? rtlPathText(row.root) : highlightRoot(row.disabled ? row.path : repoSearchDetail(row, rootTerms))),
         ]),
       ])),
+      ]),
+      rootTerms.length > 0 && !matches.some((row) => row.kind === 'repo')
+        ? h('div', { key: 'empty', role: 'status', className: 'gp-repolist__empty' }, t('repos.searchEmpty')) : null,
       browseRoot === null ? null : h('button', {
         key: 'copy', type: 'button', className: 'gp-files__rootmenu__item gp-files__rootmenu__copy',
         onClick: () => { setRootMenuOpen(false); rootCopy.copy(browseRoot) },
@@ -801,7 +848,7 @@ export function FilesTab({ remote, editBaseRemote, sessionId, compact, visible, 
         content: (browseRoot === null ? [] : [browseRoot]).concat(rootCopy.feedback === 'copied'
           ? t('files.rootCopied') : menuable ? t('files.chooseRoot') : t('files.copyRoot')).join('\n'),
         children: h('button', {
-          key: 'root', type: 'button',
+          key: 'root', type: 'button', ref: rootTrigger,
           className: `gp-files__status-path${rootCopy.feedback === 'copied' ? ' gp-files__status-path--copied' : ''}${menuable && rootMenuOpen ? ' gp-files__status-path--open' : ''}`,
           ...(menuable
             ? { 'aria-haspopup': 'listbox' as const, 'aria-expanded': rootMenuOpen, 'aria-label': t('files.chooseRoot') }
@@ -809,7 +856,7 @@ export function FilesTab({ remote, editBaseRemote, sessionId, compact, visible, 
           // The information card carries the full path; the visible text elides
           // from the left, slash included.
           onClick: () => {
-            if (menuable) setRootMenuOpen((open) => !open)
+            if (menuable) { setRootQuery(''); setRootMenuOpen((open) => !open) }
             else if (browseRoot !== null) rootCopy.copy(browseRoot)
           },
         }, [
