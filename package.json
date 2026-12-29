@@ -1,6 +1,6 @@
 {
   "name": "@xbzbing/dsh-git-panel",
-  "version": "1.22.5",
+  "version": "1.22.6",
   "description": "DeepSeek Harness (dsh) plugin: an IDE-style Git panel in the Web GUI — branch/history overview, uncommitted changes with commit & amend, diff stats, and a zsh-style branch marker in the input bar.",
   "type": "module",
   "license": "MIT",
@@ -14,7 +14,7 @@
   },
   "engines": {
     "node": "^22.19.0 || >=24.0.0",
-    "dsh": ">=0.1.7-rc.2 <0.4.0-0"
+    "dsh": ">=0.1.7-rc.2 <0.5.0-0"
   },
   "main": "lib/host/index.js",
   "types": "lib/host/index.d.ts",
@@ -89,7 +89,7 @@
       ]
     },
     "compatibility": {
-      "dsh": ">=0.1.7-rc.2 <0.4.0-0",
+      "dsh": ">=0.1.7-rc.2 <0.5.0-0",
       "dshReleases": {
         "0.1.7-rc.2": "compatible",
         "0.2.0-rc.2": "compatible",
@@ -97,7 +97,8 @@
         "0.2.1-rc.2": "compatible",
         "0.2.2-rc.1": "compatible",
         "0.2.2-rc.2": "compatible",
-        "0.2.2-rc.3": "compatible"
+        "0.2.2-rc.3": "compatible",
+        "0.4.0-rc.1": "compatible"
       }
     }
   },
