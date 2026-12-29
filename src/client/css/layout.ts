@@ -177,6 +177,11 @@ export const CSS = `
   .gp-sheet,.gp-sheet-backdrop,.gp-modal,.gp-modal-backdrop,.gp-zl-mask,.gp-files__html-mask,.gp-files__fs-backdrop,.gp-files__preview--full,.gp-diff--card,.gp-diff-backdrop{animation:none;transition:none}
 }
 
+/* 会话滚动区由宿主约束；即使中间的页签包装层是自动高度，Git 面板也
+ * 以滚动区为基准，而不是被提交列表撑高。侧边栏仍沿用自己的高度。 */
+[data-conversation-scroll]:has(.gp-panel[data-gp-host="conversation"]){container-type:size}
+[data-conversation-scroll] .gp-panel[data-gp-host="conversation"]{height:100cqh}
+
 /* The Git view tab may hide the platform composer (config hideComposer).
  * The marker on <html> comes from composer-hide.ts; the panel must be mounted
  * on the conversation surface (the sidebar's panel sits outside this
@@ -186,7 +191,7 @@ export const CSS = `
  *
  * The space itself comes from the platform: hiding the seat makes its
  * ResizeObserver publish --dsh-composer-height:0, which collapses .gp-body's
- * bottom reserve in base.ts (the panel is height:100% either way). The
+ * bottom reserve in base.ts without changing the panel height. The
  * composer-overlay contract already hides the width handles; do not restore
  * them. ChatView measures the seat's top edge, so this must stay scoped to a
  * mounted panel and never become a global display:none. An engine without

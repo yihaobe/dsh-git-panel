@@ -1445,10 +1445,10 @@ export function OverviewTab({ remote, sessionId, visible = true, defaultDiffView
   const historyWindow = windowRange(tops, viewport.top, viewport.height > 0 ? viewport.height : VIEWPORT_FALLBACK, rowH * VOVERSCAN)
   useEffect(() => {
     if (!queryVisible || !canLoadMore || pageError !== null || listEl === null) return
-    // Recheck after a scroll, a resize or a completed read. Measure the end
-    // of the rows, not the footer: its controls must not delay early paging.
+    // 重测时保留已滚动到边缘的自动翻页；首屏尚未滚动时不主动续读。
+    // 以最后一行而不是页脚为边界，避免页脚高度延迟翻页。
     const height = listEl.clientHeight
-    if (height > 0 && listEl.scrollTop + height >= totalH - 240) loadMore()
+    if (height > 0 && listEl.scrollTop > 0 && listEl.scrollTop + height >= totalH - 240) loadMore()
   }, [queryVisible, canLoadMore, pageError, listEl, viewport, totalH, loadMore])
 
   const commitSlider = useRowSlider({

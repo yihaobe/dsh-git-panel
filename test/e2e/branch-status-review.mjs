@@ -167,7 +167,7 @@ try {
         const scope = document.querySelector(selector)
         // The list's own "head" row is a bare .gp-branch-row with no title; leaf
         // rows always carry the full ref, so a title is the leaf marker.
-        return scope === null ? null : [...scope.querySelectorAll('.gp-branch-row:not(.gp-branch-row--dir)')]
+        return scope === null ? null : [...scope.querySelectorAll('.gp-branch-row:not(.gp-branch-row--dir, .gp-branch-row--head-filter)')]
           .filter((row) => row.hasAttribute('title'))
           .map(readRow)
       }
