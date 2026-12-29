@@ -65,7 +65,12 @@ try {
       locale: { register: () => () => {}, bind: () => (key) => key },
     }
     window.__getLoaded().apply(ctx)
-    window.ReactDOM.createRoot(document.getElementById('panel')).render(slots['conversation.view']({ sessionId: 'pagination' }))
+    const scrollport = document.getElementById('panel')
+    scrollport.setAttribute('data-conversation-scroll', '')
+    scrollport.style.overflow = 'auto'
+    // 模拟会话页签的包装层没有显式高度。
+    const wrapper = scrollport.appendChild(document.createElement('div'))
+    window.ReactDOM.createRoot(wrapper).render(slots['conversation.view']({ sessionId: 'pagination' }))
   })
 
   const list = page.locator('.gp-history__list')
@@ -85,6 +90,17 @@ try {
   await release(0)
   await commit(1).waitFor()
   await footer.getByRole('button', { name: 'common.loadMore' }).waitFor()
+  const layout = await list.evaluate((el) => {
+    const shell = el.closest('[data-conversation-scroll]')
+    const panel = el.closest('.gp-panel')
+    return {
+      bounded: panel.getBoundingClientRect().bottom <= shell.getBoundingClientRect().bottom,
+      shellScrolls: shell.scrollHeight > shell.clientHeight,
+      listScrolls: el.clientHeight > 0 && el.scrollHeight > el.clientHeight,
+    }
+  })
+  assert.deepEqual(layout, { bounded: true, shellScrolls: false, listScrolls: true })
+  assert.deepEqual(await requestOffsets(), [0], '首屏不自动续读')
   // Trigger before the footer enters the viewport: 220px from the last row,
   // but more than 240px from the scroll extent including the footer.
   const remaining = await list.evaluate((el) => {

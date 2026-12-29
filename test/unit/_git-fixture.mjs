@@ -59,8 +59,9 @@ export const subprocess = {
         if (settled || aborting) return
         aborting = true
         // Node terminates Windows children immediately; POSIX gets TERM then KILL.
-        killTimer = setTimeout(() => { if (!settled) child.kill('SIGKILL') }, spec.graceMs ?? 200)
-        child.kill('SIGTERM')
+        // 启动失败的子进程没有 PID，等待 error 回收监听与计时器，不发送信号。
+        killTimer = setTimeout(() => { if (!settled && child.pid !== undefined) child.kill('SIGKILL') }, spec.graceMs ?? 200)
+        if (child.pid !== undefined) child.kill('SIGTERM')
       }
       child.once('error', onError)
       child.once('close', onClose)
